@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="alice.client/alice.client.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+  <Project Path="ALICE.Server/ALICE.Server.csproj" />
+</Solution>
