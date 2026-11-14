@@ -1,10 +1,20 @@
-var builder = WebApplication.CreateBuilder(args);
+using OpenAI.Chat;
 
+var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 
 builder.Services.AddControllers();
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+
+builder.Services.AddSingleton(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var model = config["OpenAI:Model"] ?? 
+    throw new InvalidOperationException("OpenAI:Model is not set");
+    var apiKey = config["OpenAI:ApiKey"] ?? 
+    throw new InvalidOperationException("OpenAI:ApiKey is not set");
+    return new ChatClient(model, apiKey);
+});
 
 var app = builder.Build();
 

@@ -4,3 +4,10 @@ GET {{ALICE.Server_HostAddress}}/api/health
 Accept: application/json
 
 ###
+
+POST {{ALICE.Server_HostAddress}}/api/chat
+Content-Type: application/json
+
+{ "message": "Hello, who are you?" }
+
+###
