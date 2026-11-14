@@ -7,6 +7,7 @@
     <SpaRoot>..\alice.client</SpaRoot>
     <SpaProxyLaunchCommand>npm start</SpaProxyLaunchCommand>
     <SpaProxyServerUrl>https://localhost:65476</SpaProxyServerUrl>
+    <UserSecretsId>cdad3d05-a88d-4c48-9e06-57c0e21ace51</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
