@@ -1,0 +1,15 @@
+<section>
+  <header>
+    <h1>A.L.I.C.E.</h1>
+    <p>Autonomous Layered Intelligence Coordination Engine</p>
+  </header>
+  <form (ngSubmit)="send()">
+    <input placeholder="How may I assist you?"
+           [value]="draft()"
+           (input)="draft.set($any($event.target).value)" />
+    <button type="submit" [disabled]="sending()">Send</button>
+  </form>
+  @for (msg of messages(); track $index) {
+  <p>{{ msg.text }} · {{ msg.time | date: 'shortTime' }}</p>
+  }
+</section>

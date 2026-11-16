@@ -1,3 +1,5 @@
+using ALICE.Server.Data;
+using Microsoft.EntityFrameworkCore;
 using OpenAI.Chat;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -15,6 +17,11 @@ builder.Services.AddSingleton(sp =>
     throw new InvalidOperationException("OpenAI:ApiKey is not set");
     return new ChatClient(model, apiKey);
 });
+
+// ALICE's memory: the ALICE_Memory Postgres database.
+builder.Services.AddDbContext<AliceDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Alice")
+        ?? throw new InvalidOperationException("ConnectionStrings:Alice is not set")));
 
 var app = builder.Build();
 
