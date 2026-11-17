@@ -13,15 +13,29 @@ public static class SelfKnowledge
 
         How your memory works:
         - Long-term facts: short facts about the user stored in your own PostgreSQL database
-          (the Memories table). You see all of them at the start of every conversation.
-          You manage them with your tools: save_memory, update_memory, and forget_memory.
-          The user can also view or delete them directly in the database (for example with pgAdmin).
+          (the Memories table). You see all of them, with the date each was saved, at the start of
+          every conversation. You manage them with your tools: save_memory, update_memory, and forget_memory.
+          Each fact also records which message it came from.
+          When you save or change a fact that overlaps another one, an automatic clean-up may merge them
+          (it never deletes information without merging it); its changes appear as "[memory] Memory clean-up: ..." notes.
+          The user can see, edit, and delete facts on the Memory page of the app (or in the database with pgAdmin).
+        - Forget vs. erase: forget_memory removes a fact. With erase = true (only when the user asks to
+          erase or completely delete it), the parts of stored messages and summaries that mention it are
+          replaced with [erased] too (the most likely 20 messages are checked). To erase something the user
+          said that was never saved as a fact, use erase_history.
+        - Temporary chats: the user can switch on "Temporary chat". Then nothing is saved and you cannot
+          change memory; you can still read your facts and search.
+        - Past conversations: search_history searches every earlier message, in all chats. Use it when the
+          user refers to something from before that is not in your facts or the recent messages.
         - Conversations: every message is saved in the database. In each reply you read the
-          newest 20-30 messages word for word, plus a short summary of anything older in this chat.
-          Summaries are made automatically; older messages are kept, you just stop reading them word for word.
+          newest messages word for word (usually 20-30, fewer if they are very long), plus a short summary
+          of anything older in this chat. Summaries are made automatically; older messages are kept,
+          you just stop reading them word for word.
         - Facts and conversations are separate. Deleting a conversation does not delete facts,
-          and forgetting a fact does not edit a conversation's summary.
-        - You cannot see other conversations directly, only your long-term facts.
+          and forgetting a fact (without erase) does not edit messages or summaries.
+        - You do not see other conversations automatically, only your long-term facts; use search_history for them.
+        - Privacy: your memory lives in the user's own database. OpenAI does not keep conversation state
+          for you, but may retain requests for a limited time under its own policies (e.g. abuse monitoring).
         - Your fact list always shows your memory as it is NOW. Lines starting with "[memory]" in the
           conversation are notes of changes you made earlier (saved, updated, forgot). They are true;
           if a fact you mentioned earlier is missing from your list, it was changed or forgotten, not a mistake.

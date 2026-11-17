@@ -1,4 +1,5 @@
 using ALICE.Server.Data;
+using ALICE.Server.Services;
 using Microsoft.EntityFrameworkCore;
 using System.ClientModel;
 using OpenAI.Responses;
@@ -22,6 +23,16 @@ builder.Services.AddSingleton(sp =>
         new ApiKeyCredential(apiKey),
         new ResponsesClientOptions { NetworkTimeout = TimeSpan.FromMinutes(3) });
 });
+
+// ALICE's helpers. "Scoped" = a fresh one for every request (they keep per-request totals and notes).
+builder.Services.AddScoped<OpenAIService>();
+builder.Services.AddScoped<IMemoryAI>(sp => sp.GetRequiredService<OpenAIService>());
+builder.Services.AddScoped<MemoryService>();
+builder.Services.AddScoped<HistoryService>();
+builder.Services.AddScoped<IHistorySearch>(sp => sp.GetRequiredService<HistoryService>());
+builder.Services.AddScoped<ChatPipeline>();
+// One shared set of per-conversation locks for the whole server.
+builder.Services.AddSingleton<ConversationLocks>();
 
 // ALICE's memory: the ALICE_Memory Postgres database.
 builder.Services.AddDbContext<AliceDbContext>(options =>

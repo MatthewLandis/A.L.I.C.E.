@@ -1,0 +1,43 @@
+<section>
+  <header>
+    <h1>Memory</h1>
+    <p>What ALICE remembers about you</p>
+  </header>
+  <a routerLink="/">Back to chat</a>
+
+  @if (message()) {
+  <p>{{ message() }}</p>
+  }
+
+  @for (memory of memories(); track memory.id) {
+  <div class="memory">
+    <!-- #fact gives this input a name, so the Save button can read what you typed -->
+    <input #fact [value]="memory.fact" maxlength="300" />
+    <button type="button" (click)="save(memory, fact.value)">Save</button>
+    <button type="button" (click)="remove(memory)">Delete</button>
+    <small>
+      [{{ memory.id }}] saved {{ memory.createdAt | date: 'mediumDate' }}
+      @if (memory.sourceConversationTitle) {
+      · from chat "{{ memory.sourceConversationTitle }}"
+      }
+    </small>
+  </div>
+  } @empty {
+  <p>ALICE doesn't remember anything about you yet.</p>
+  }
+
+  @if (usage(); as u) {
+  <footer>
+    <small>
+      {{ u.replies }} replies · {{ u.inputTokens | number }} tokens in ({{ u.cachedTokens | number }} cached)
+      · {{ u.outputTokens | number }} out ·
+      @if (u.costUsd !== null) {
+      about {{ u.costUsd | number: '1.2-4' }} USD
+      @if (u.repliesWithoutCost > 0) { ({{ u.repliesWithoutCost }} replies from before prices were set aren't counted) }
+      } @else {
+      cost unknown: add prices under OpenAI:Pricing in appsettings.json
+      }
+    </small>
+  </footer>
+  }
+</section>

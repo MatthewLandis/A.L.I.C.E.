@@ -1,14 +1,69 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { ChatResponse } from '../interfaces/interfaces';
+import { ChatRequest, ChatResponse, ConversationInfo, StoredMessage, StreamEvent } from '../interfaces/interfaces';
 
 @Injectable({ providedIn: 'root' })
 export class ChatService {
   private readonly http = inject(HttpClient);
 
-  // conversationId is null for the first message of a new chat.
+  // conversationId is null for the first message of a new chat. (Waits for the whole reply.)
   send(conversationId: number | null, message: string): Observable<ChatResponse> {
     return this.http.post<ChatResponse>('/api/chat', { conversationId, message });
   }
+
+  // Sends a message and receives ALICE's reply piece by piece ("streaming").
+  // HttpClient can't read a reply while it's still arriving, so this uses the browser's fetch().
+  // Each event arrives as a line "data: {...json...}" followed by a blank line.
+  stream(request: ChatRequest): Observable<StreamEvent> {
+    return new Observable<StreamEvent>((subscriber) => {
+      const abort = new AbortController(); // lets us cancel if the page stops listening
+
+      fetch('/api/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+        signal: abort.signal,
+      })
+        .then(async (response) => {
+          if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          while (true) {
+            const { done, value } = await reader.read(); // the next chunk of bytes
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const { events, rest } = parseEvents(buffer);
+            buffer = rest; // a half-received event waits for the next chunk
+            events.forEach((event) => subscriber.next(event));
+          }
+          subscriber.complete();
+        })
+        .catch((err) => subscriber.error(err));
+
+      return () => abort.abort();
+    });
+  }
+
+  // The newest past chats, for the "past chats" list.
+  getConversations(): Observable<ConversationInfo[]> {
+    return this.http.get<ConversationInfo[]>('/api/conversations');
+  }
+
+  // All messages of one chat, to show it again (e.g. after a page reload).
+  getMessages(conversationId: number): Observable<StoredMessage[]> {
+    return this.http.get<StoredMessage[]>(`/api/conversations/${conversationId}/messages`);
+  }
+}
+
+// Splits received text into complete events. Whatever comes after the last blank line
+// isn't complete yet, so it's returned as "rest" to be continued with the next chunk.
+export function parseEvents(buffer: string): { events: StreamEvent[]; rest: string } {
+  const parts = buffer.split('\n\n');
+  const rest = parts.pop() ?? '';
+  const events = parts
+    .filter((part) => part.startsWith('data: '))
+    .map((part) => JSON.parse(part.slice('data: '.length)) as StreamEvent);
+  return { events, rest };
 }

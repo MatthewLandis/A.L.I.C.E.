@@ -14,5 +14,22 @@ public class Message
 
     // If ALICE created an image with this reply, it's in the Images table (null otherwise).
     public Image? Image { get; set; }
+
+    // Only on your messages: a random Id Angular sends with each message. If the same Id arrives
+    // twice (a retry after a network hiccup), the server returns the first answer instead of redoing it.
+    public string? RequestId { get; set; }
+
+    // Only on ALICE's replies: how many input tokens her FIRST call used (= the real size of what she read).
+    // The next message uses it to decide whether to fold older messages into the summary.
+    public int? ContextTokens { get; set; }
+
+    // Only on ALICE's replies: estimated cost in US dollars (null until prices are set in appsettings.json).
+    public decimal? CostUsd { get; set; }
+
+    // Token usage for this reply (only on ALICE's replies), so costs can be checked with SQL.
+    public int? InputTokens { get; set; }      // everything sent to OpenAI, all rounds added up
+    public int? CachedTokens { get; set; }     // the part of InputTokens OpenAI had cached (cheaper)
+    public int? OutputTokens { get; set; }     // everything she wrote, including hidden reasoning
+    public int? ReasoningTokens { get; set; }  // the hidden-reasoning part of OutputTokens
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

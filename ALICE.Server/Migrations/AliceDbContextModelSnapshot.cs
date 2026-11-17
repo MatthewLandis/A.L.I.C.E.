@@ -93,7 +93,12 @@ namespace ALICE.Server.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int?>("MessageId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("MessageId");
 
                     b.ToTable("Memories");
                 });
@@ -106,11 +111,34 @@ namespace ALICE.Server.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("CachedTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ContextTokens")
+                        .HasColumnType("integer");
+
                     b.Property<int>("ConversationId")
                         .HasColumnType("integer");
 
+                    b.Property<decimal?>("CostUsd")
+                        .HasPrecision(12, 6)
+                        .HasColumnType("numeric(12,6)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("InputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("OutputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ReasoningTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RequestId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("Role")
                         .IsRequired()
@@ -124,6 +152,9 @@ namespace ALICE.Server.Migrations
 
                     b.HasIndex("ConversationId");
 
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
                     b.ToTable("Messages");
                 });
 
@@ -136,6 +167,16 @@ namespace ALICE.Server.Migrations
                         .IsRequired();
 
                     b.Navigation("Message");
+                });
+
+            modelBuilder.Entity("ALICE.Server.Data.Memory", b =>
+                {
+                    b.HasOne("ALICE.Server.Data.Message", "SourceMessage")
+                        .WithMany()
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("SourceMessage");
                 });
 
             modelBuilder.Entity("ALICE.Server.Data.Message", b =>

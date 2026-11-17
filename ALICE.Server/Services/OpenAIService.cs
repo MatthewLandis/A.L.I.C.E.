@@ -1,0 +1,178 @@
+using System.Text.Json;
+using OpenAI.Responses;
+using ALICE.Server.Data;
+using ALICE.Server.Prompts;
+
+namespace ALICE.Server.Services;
+
+// The AI calls MemoryService needs. It's an interface so the tests can use a fake
+// instead of calling OpenAI (see ALICE.Server.Tests).
+public interface IMemoryAI
+{
+    Task<List<MemoryChange>> SuggestCleanup(List<Memory> memories);
+    Task<List<Redaction>> Redact(string fact, List<MessageText> messages);
+    Task<string?> EraseFromSummary(string summary, string fact);
+}
+
+// One suggested change from the memory clean-up: action is "update" or "forget".
+public record MemoryChange(string Action, int Id, string Fact);
+// A message to check for erasing, and the model's answer for it.
+public record MessageText(int Id, string Text);
+public record Redaction(int Id, string Text, bool Changed);
+
+// Every call to OpenAI goes through here, so we can:
+// - set the model and "don't store" in one place
+// - add up the tokens used during one request (to log them, store them, and estimate the cost)
+// One instance per request (registered as "scoped" in Program.cs).
+public class OpenAIService(ResponsesClient client, IConfiguration config, ILogger<OpenAIService> logger) : IMemoryAI
+{
+    private readonly string model = config["OpenAI:Model"]!;
+
+    // Token totals for this request (all calls added together).
+    public int Calls { get; private set; }
+    public int InputTokens { get; private set; }
+    public int CachedTokens { get; private set; }
+    public int OutputTokens { get; private set; }
+    public int ReasoningTokens { get; private set; }
+
+    public async Task<ResponseResult> RespondAsync(CreateResponseOptions options)
+    {
+        Prepare(options);
+        options.StreamingEnabled = false;
+        ResponseResult response = await client.CreateResponseAsync(options);
+        Track(response);
+        return response;
+    }
+
+    // Same as RespondAsync, but hands each piece of text to onDelta the moment it arrives
+    // (that's what makes ALICE's reply appear word by word in the browser).
+    public async Task<ResponseResult> RespondStreamingAsync(CreateResponseOptions options, Func<string, Task> onDelta)
+    {
+        Prepare(options);
+        options.StreamingEnabled = true;   // the SDK requires this flag for streaming calls
+        await foreach (StreamingResponseUpdate update in await client.CreateResponseStreamingAsync(options))
+        {
+            switch (update)
+            {
+                case StreamingResponseOutputTextDeltaUpdate delta:
+                    await onDelta(delta.Delta);
+                    break;
+                case StreamingResponseCompletedUpdate completed:
+                    Track(completed.Response);
+                    return completed.Response;   // the full response: tool calls, images, usage
+                case StreamingResponseFailedUpdate failed:
+                    throw new InvalidOperationException($"OpenAI failed: {failed.Response?.Error?.Message}");
+                case StreamingResponseIncompleteUpdate incomplete:
+                    throw new InvalidOperationException($"OpenAI stopped early: {incomplete.Response?.IncompleteStatusDetails?.Reason}");
+                case StreamingResponseErrorUpdate error:
+                    throw new InvalidOperationException($"OpenAI error: {error.Message}");
+            }
+        }
+        throw new InvalidOperationException("OpenAI stream ended without a response.");
+    }
+
+    // Merge the old summary with some older messages into one new summary.
+    public async Task<string> Summarize(string? summary, List<Message> older)
+    {
+        string transcript = string.Join("\n", older.Select(m => $"{m.Role}: {m.Text}"));
+        string input = $"Current summary:\n{summary ?? "(empty)"}\n\nOlder messages:\n{transcript}";
+        return await AskSimple(SummaryPrompt.Instructions, input);
+    }
+
+    // Rewrite a summary with one fact removed. Returns null if nothing is left.
+    public async Task<string?> EraseFromSummary(string summary, string fact)
+    {
+        string result = await AskSimple(ErasePrompt.SummaryInstructions,
+            $"Summary:\n{summary}\n\nErase this information:\n{fact}");
+        return result.Trim() == "(empty)" ? null : result;
+    }
+
+    // Ask for memory clean-up suggestions. The reply is forced to match ConsolidationPrompt.Schema.
+    public async Task<List<MemoryChange>> SuggestCleanup(List<Memory> memories)
+    {
+        string list = string.Join("\n", memories.Select(m => $"[{m.Id}] (saved {m.CreatedAt:yyyy-MM-dd}) {m.Fact}"));
+        var result = await AskJson<CleanupResult>(ConsolidationPrompt.Instructions, "Facts:\n" + list,
+            "memory_changes", ConsolidationPrompt.Schema);
+        return result?.Changes ?? [];
+    }
+
+    // Ask which messages mention the fact, and get them back with only those words replaced by [erased].
+    public async Task<List<Redaction>> Redact(string fact, List<MessageText> messages)
+    {
+        if (messages.Count == 0)
+            return [];
+        string input = $"Information to erase:\n{fact}\n\nMessages (JSON):\n{JsonSerializer.Serialize(messages)}";
+        var result = await AskJson<RedactResult>(ErasePrompt.RedactInstructions, input,
+            "redactions", ErasePrompt.RedactSchema);
+        return result?.Messages ?? [];
+    }
+
+    // Estimated cost in US dollars of everything this request used, from the prices in appsettings.json.
+    // Returns null when the prices haven't been filled in.
+    public decimal? EstimateCost(int webSearches, int images) =>
+        CostCalculator.Estimate(config.GetSection("OpenAI:Pricing"),
+            InputTokens, CachedTokens, OutputTokens, webSearches, images);
+
+    public void LogUsage(decimal? cost)
+    {
+        logger.LogInformation(
+            "Tokens: {In:N0} in ({Cached:N0} cached), {Out:N0} out ({Reasoning:N0} reasoning) over {Calls} OpenAI call(s). Cost: {Cost}",
+            InputTokens, CachedTokens, OutputTokens, ReasoningTokens, Calls,
+            cost is null ? "unknown (set OpenAI:Pricing in appsettings.json)" : $"~${cost:0.0000}");
+    }
+
+    // ---------- helpers ----------
+
+    private void Prepare(CreateResponseOptions options)
+    {
+        options.Model = model;
+        options.StoredOutputEnabled = false;   // OpenAI keeps no conversation state for us
+    }
+
+    private void Track(ResponseResult response)
+    {
+        Calls++;
+        if (response.Usage is { } usage)
+        {
+            InputTokens += usage.InputTokenCount;
+            OutputTokens += usage.OutputTokenCount;
+            CachedTokens += usage.InputTokenDetails?.CachedTokenCount ?? 0;
+            ReasoningTokens += usage.OutputTokenDetails?.ReasoningTokenCount ?? 0;
+        }
+    }
+
+    // A one-shot call with no tools (summaries).
+    private async Task<string> AskSimple(string instructions, string input)
+    {
+        CreateResponseOptions options = new()
+        {
+            Instructions = instructions,
+            InputItems = { ResponseItem.CreateUserMessageItem(input) },
+            ReasoningOptions = new() { ReasoningEffortLevel = ResponseReasoningEffortLevel.Low },
+        };
+        ResponseResult response = await RespondAsync(options);
+        return response.GetOutputText();
+    }
+
+    // A one-shot call whose answer is forced to match a JSON schema, then read into T.
+    private async Task<T?> AskJson<T>(string instructions, string input, string schemaName, string schema)
+    {
+        CreateResponseOptions options = new()
+        {
+            Instructions = instructions,
+            InputItems = { ResponseItem.CreateUserMessageItem(input) },
+            ReasoningOptions = new() { ReasoningEffortLevel = ResponseReasoningEffortLevel.Low },
+            TextOptions = new()
+            {
+                TextFormat = ResponseTextFormat.CreateJsonSchemaFormat(
+                    schemaName, BinaryData.FromString(schema), null, jsonSchemaIsStrict: true),
+            },
+        };
+        ResponseResult response = await RespondAsync(options);
+        return JsonSerializer.Deserialize<T>(response.GetOutputText(), JsonOptions);
+    }
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private record CleanupResult(List<MemoryChange> Changes);
+    private record RedactResult(List<Redaction> Messages);
+}

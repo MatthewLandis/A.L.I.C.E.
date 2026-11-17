@@ -1,85 +1,192 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
+import { Observable, Subject, of, throwError } from 'rxjs';
 import { Chat } from './chat';
+import { ChatService, parseEvents } from './chat.service';
+import { MarkdownPipe } from './markdown.pipe';
+import { ChatRequest, StoredMessage, StreamEvent } from '../interfaces/interfaces';
+
+// A pretend ChatService: the test decides what the "server" sends back.
+class FakeChatService {
+  requests: ChatRequest[] = [];
+  streams: Subject<StreamEvent>[] = [];
+  storedMessages: StoredMessage[] = [];
+  conversationsLoaded = 0;
+  failNext = 0; // how many stream attempts should fail before one works
+
+  stream(request: ChatRequest): Observable<StreamEvent> {
+    this.requests.push(request);
+    if (this.failNext > 0) {
+      this.failNext--;
+      return throwError(() => new Error('network down'));
+    }
+    const s = new Subject<StreamEvent>();
+    this.streams.push(s);
+    return s;
+  }
+  getConversations() {
+    this.conversationsLoaded++;
+    return of([]);
+  }
+  getMessages() {
+    return of(this.storedMessages);
+  }
+}
 
 describe('Chat', () => {
-  let http: HttpTestingController;
+  let fake: FakeChatService;
 
   beforeEach(async () => {
+    localStorage.clear(); // start every test with no remembered chat
+    fake = new FakeChatService();
     await TestBed.configureTestingModule({
       imports: [Chat],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter([]), { provide: ChatService, useValue: fake }],
     }).compileComponents();
-    http = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => http.verify());
+  function create() {
+    return TestBed.createComponent(Chat).componentInstance;
+  }
 
-  it('sends a message and shows the reply', () => {
-    const fixture = TestBed.createComponent(Chat);
-    const chat = fixture.componentInstance;
-
+  it('streams the reply in word by word', () => {
+    const chat = create();
     chat.draft.set('Hello');
     chat.send();
 
-    const req = http.expectOne('/api/chat');
-    expect(req.request.body).toEqual({ conversationId: null, message: 'Hello' });
+    expect(fake.requests[0]).toMatchObject({ conversationId: null, message: 'Hello', temporary: false });
     expect(chat.sending()).toBe(true);
 
-    req.flush({ conversationId: 7, reply: 'Hi there' });
+    fake.streams[0].next({ type: 'delta', text: 'Hi ' });
+    fake.streams[0].next({ type: 'delta', text: 'there' });
+    expect(chat.messages()[1].text).toBe('Hi there'); // already visible before it's finished
+
+    fake.streams[0].next({ type: 'done', conversationId: 7, reply: 'Hi there!', imageUrl: null });
+    fake.streams[0].complete();
 
     expect(chat.sending()).toBe(false);
     expect(chat.conversationId()).toBe(7);
-    expect(chat.messages().map(({ role, text }) => ({ role, text }))).toEqual([
-      { role: 'user', text: 'Hello' },
-      { role: 'alice', text: 'Hi there' },
-    ]);
+    expect(chat.messages()[1].text).toBe('Hi there!');
+    expect(localStorage.getItem('alice.conversationId')).toBe('7');
+    expect(fake.conversationsLoaded).toBe(2); // once on startup, once after the new chat was created
   });
 
-  it('sends the conversation id with the next message', () => {
-    const chat = TestBed.createComponent(Chat).componentInstance;
+  it('sends a different request id for each message', () => {
+    const chat = create();
+    chat.draft.set('One');
+    chat.send();
+    fake.streams[0].next({ type: 'done', conversationId: 7, reply: 'ok', imageUrl: null });
+    fake.streams[0].complete();
+    chat.draft.set('Two');
+    chat.send();
 
+    expect(fake.requests[1].conversationId).toBe(7);
+    expect(fake.requests[0].requestId).not.toBe(fake.requests[1].requestId);
+  });
+
+  it('retries once with the SAME request id if the connection fails', async () => {
+    vi.useFakeTimers();
+    const chat = create();
+    fake.failNext = 1;
     chat.draft.set('Hello');
     chat.send();
-    http.expectOne('/api/chat').flush({ conversationId: 7, reply: 'Hi' });
+    await vi.advanceTimersByTimeAsync(1000);
 
-    chat.draft.set('What did I just say?');
-    chat.send();
-    const req = http.expectOne('/api/chat');
-    expect(req.request.body).toEqual({ conversationId: 7, message: 'What did I just say?' });
-    req.flush({ conversationId: 7, reply: 'You said hello.' });
+    expect(fake.requests.length).toBe(2);
+    expect(fake.requests[1].requestId).toBe(fake.requests[0].requestId);
+    vi.useRealTimers();
   });
 
-  it('logs the error and unlocks sending when the request fails', () => {
+  it('shows a message and unlocks sending when it keeps failing', async () => {
+    vi.useFakeTimers();
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const fixture = TestBed.createComponent(Chat);
-    const chat = fixture.componentInstance;
-
+    const chat = create();
+    fake.failNext = 2;
     chat.draft.set('Hello');
     chat.send();
-    http.expectOne('/api/chat').flush('boom', { status: 500, statusText: 'Server Error' });
+    await vi.advanceTimersByTimeAsync(1000);
 
-    expect(log).toHaveBeenCalled();
     expect(chat.sending()).toBe(false);
+    expect(chat.messages()[1].text).toContain('could not reach ALICE');
     log.mockRestore();
+    vi.useRealTimers();
   });
 
   it('shows an image when ALICE creates one', () => {
-    const chat = TestBed.createComponent(Chat).componentInstance;
-
+    const chat = create();
     chat.draft.set('Draw a rock');
     chat.send();
-    http.expectOne('/api/chat').flush({ conversationId: 7, reply: 'Here is a rock.', imageUrl: '/api/images/abc.png' });
+    fake.streams[0].next({ type: 'done', conversationId: 7, reply: 'Here is a rock.', imageUrl: '/api/images/4' });
+    expect(chat.messages()[1].imageUrl).toBe('/api/images/4');
+  });
 
-    expect(chat.messages()[1].imageUrl).toBe('/api/images/abc.png');
+  it('temporary chats send the history and are not remembered', () => {
+    const chat = create();
+    chat.setTemporary(true);
+    chat.draft.set('First');
+    chat.send();
+    fake.streams[0].next({ type: 'done', conversationId: null, reply: 'Reply one', imageUrl: null });
+    fake.streams[0].complete();
+    chat.draft.set('Second');
+    chat.send();
+
+    expect(fake.requests[1]).toMatchObject({ temporary: true, conversationId: null });
+    expect(fake.requests[1].history).toEqual([
+      { role: 'user', text: 'First' },
+      { role: 'alice', text: 'Reply one' },
+    ]);
+    expect(localStorage.getItem('alice.conversationId')).toBeNull();
+  });
+
+  it('reopens the last chat after a reload', () => {
+    localStorage.setItem('alice.conversationId', '12');
+    fake.storedMessages = [
+      { role: 'user', text: 'Hi', createdAt: '2026-11-16T10:00:00Z', imageUrl: null },
+      { role: 'alice', text: 'Hello!', createdAt: '2026-11-16T10:00:05Z', imageUrl: '/api/images/1' },
+    ];
+    const chat = create();
+
+    expect(chat.conversationId()).toBe(12);
+    expect(chat.messages().length).toBe(2);
+    expect(chat.messages()[1].imageUrl).toBe('/api/images/1');
+    expect(chat.messages()[0].time).toBeInstanceOf(Date);
+  });
+
+  it('starts a new chat', () => {
+    localStorage.setItem('alice.conversationId', '12');
+    const chat = create();
+    chat.newChat();
+
+    expect(chat.conversationId()).toBeNull();
+    expect(chat.messages()).toEqual([]);
+    expect(localStorage.getItem('alice.conversationId')).toBeNull();
   });
 
   it('ignores blank messages', () => {
-    const chat = TestBed.createComponent(Chat).componentInstance;
+    const chat = create();
     chat.draft.set('   ');
     chat.send();
-    http.expectNone('/api/chat');
+    expect(fake.requests.length).toBe(0);
     expect(chat.messages()).toEqual([]);
+  });
+});
+
+describe('parseEvents', () => {
+  it('reads complete events and keeps the unfinished rest', () => {
+    const { events, rest } = parseEvents('data: {"type":"delta","text":"Hi"}\n\ndata: {"type":"del');
+    expect(events).toEqual([{ type: 'delta', text: 'Hi' }]);
+    expect(rest).toBe('data: {"type":"del');
+  });
+});
+
+describe('MarkdownPipe', () => {
+  const pipe = new MarkdownPipe();
+
+  it('turns Markdown into HTML', () => {
+    expect(pipe.transform('**bold**')).toContain('<strong>bold</strong>');
+  });
+
+  it('opens links in a new tab', () => {
+    expect(pipe.transform('[site](https://example.com)')).toContain('target="_blank"');
   });
 });

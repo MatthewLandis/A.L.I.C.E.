@@ -3,6 +3,23 @@
     <h1>A.L.I.C.E.</h1>
     <p>Autonomous Layered Intelligence Coordination Engine</p>
   </header>
+  <nav>
+    <button type="button" (click)="newChat()">New chat</button>
+    <select (change)="openChat(+$any($event.target).value)">
+      <option value="" disabled [selected]="conversationId() === null">Past chats</option>
+      @for (c of conversations(); track c.id) {
+      <option [value]="c.id" [selected]="c.id === conversationId()">{{ c.title }}</option>
+      }
+    </select>
+    <label>
+      <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
+      Temporary chat
+    </label>
+    <a routerLink="/memory">Memory</a>
+  </nav>
+  @if (temporary()) {
+  <p>Temporary chat: nothing here is saved, and ALICE's memory won't change.</p>
+  }
   <form (ngSubmit)="send()">
     <input placeholder="How may I assist you?"
            [value]="draft()"
@@ -10,7 +27,12 @@
     <button type="submit" [disabled]="sending()">Send</button>
   </form>
   @for (msg of messages(); track $index) {
+  @if (msg.role === 'alice') {
+  <div class="alice" [innerHTML]="(msg.text || '…') | markdown"></div>
+  <small>{{ msg.time | date: 'shortTime' }}</small>
+  } @else {
   <p>{{ msg.text }} · {{ msg.time | date: 'shortTime' }}</p>
+  }
   @if (msg.imageUrl) {
   <img [src]="msg.imageUrl" alt="Image created by ALICE" />
   }

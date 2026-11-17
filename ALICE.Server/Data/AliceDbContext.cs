@@ -20,5 +20,18 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
             .WithOne(i => i.Message)
             .HasForeignKey<Image>(i => i.MessageId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // A fact remembers which message it came from. If that message is deleted,
+        // keep the fact and just clear the link (SetNull).
+        modelBuilder.Entity<Memory>()
+            .HasOne(m => m.SourceMessage)
+            .WithMany()
+            .HasForeignKey(m => m.MessageId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        // Each request Id can only be stored once (Postgres allows many empty/NULL ones).
+        modelBuilder.Entity<Message>().HasIndex(m => m.RequestId).IsUnique();
+        modelBuilder.Entity<Message>().Property(m => m.RequestId).HasMaxLength(64);
+        modelBuilder.Entity<Message>().Property(m => m.CostUsd).HasPrecision(12, 6);
     }
 }

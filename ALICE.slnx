@@ -3,5 +3,6 @@
     <Build />
     <Deploy />
   </Project>
+  <Project Path="ALICE.Server.Tests/ALICE.Server.Tests.csproj" />
   <Project Path="ALICE.Server/ALICE.Server.csproj" />
 </Solution>
