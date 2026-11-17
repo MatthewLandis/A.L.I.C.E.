@@ -32,13 +32,13 @@ export class Chat {
       .subscribe({
         next: (res) => {
           this.conversationId.set(res.conversationId);
-          this.addMessage('alice', res.reply);
+          this.addMessage('alice', res.reply, res.imageUrl);
         },
         error: (err) => console.log(err),
       });
   }
 
-  private addMessage(role: ChatMessage['role'], text: string) {
-    this.messages.update((m) => [...m, { role, text, time: new Date() }]);
+  private addMessage(role: ChatMessage['role'], text: string, imageUrl?: string | null) {
+    this.messages.update((m) => [...m, { role, text, imageUrl, time: new Date() }]);
   }
 }

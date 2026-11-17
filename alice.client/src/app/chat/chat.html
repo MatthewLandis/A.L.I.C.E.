@@ -11,5 +11,8 @@
   </form>
   @for (msg of messages(); track $index) {
   <p>{{ msg.text }} · {{ msg.time | date: 'shortTime' }}</p>
+  @if (msg.imageUrl) {
+  <img [src]="msg.imageUrl" alt="Image created by ALICE" />
+  }
   }
 </section>

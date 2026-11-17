@@ -65,6 +65,16 @@ describe('Chat', () => {
     log.mockRestore();
   });
 
+  it('shows an image when ALICE creates one', () => {
+    const chat = TestBed.createComponent(Chat).componentInstance;
+
+    chat.draft.set('Draw a rock');
+    chat.send();
+    http.expectOne('/api/chat').flush({ conversationId: 7, reply: 'Here is a rock.', imageUrl: '/api/images/abc.png' });
+
+    expect(chat.messages()[1].imageUrl).toBe('/api/images/abc.png');
+  });
+
   it('ignores blank messages', () => {
     const chat = TestBed.createComponent(Chat).componentInstance;
     chat.draft.set('   ');

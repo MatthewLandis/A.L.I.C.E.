@@ -1,6 +1,7 @@
 using ALICE.Server.Data;
 using Microsoft.EntityFrameworkCore;
-using OpenAI.Chat;
+using System.ClientModel;
+using OpenAI.Responses;
 
 var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
@@ -8,14 +9,18 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
+// ALICE's brain: OpenAI's Responses API. The model name is passed with each request.
+_ = builder.Configuration["OpenAI:Model"]
+    ?? throw new InvalidOperationException("OpenAI:Model is not set");
 builder.Services.AddSingleton(sp =>
 {
     var config = sp.GetRequiredService<IConfiguration>();
-    var model = config["OpenAI:Model"] ?? 
-    throw new InvalidOperationException("OpenAI:Model is not set");
-    var apiKey = config["OpenAI:ApiKey"] ?? 
+    var apiKey = config["OpenAI:ApiKey"] ??
     throw new InvalidOperationException("OpenAI:ApiKey is not set");
-    return new ChatClient(model, apiKey);
+    // Images can take a while to make, so allow up to 3 minutes per OpenAI call (default is 100 seconds).
+    return new ResponsesClient(
+        new ApiKeyCredential(apiKey),
+        new ResponsesClientOptions { NetworkTimeout = TimeSpan.FromMinutes(3) });
 });
 
 // ALICE's memory: the ALICE_Memory Postgres database.

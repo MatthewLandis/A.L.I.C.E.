@@ -48,6 +48,36 @@ namespace ALICE.Server.Migrations
                     b.ToTable("Conversations");
                 });
 
+            modelBuilder.Entity("ALICE.Server.Data.Image", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<int>("MessageId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique();
+
+                    b.ToTable("Images");
+                });
+
             modelBuilder.Entity("ALICE.Server.Data.Memory", b =>
                 {
                     b.Property<int>("Id")
@@ -97,6 +127,17 @@ namespace ALICE.Server.Migrations
                     b.ToTable("Messages");
                 });
 
+            modelBuilder.Entity("ALICE.Server.Data.Image", b =>
+                {
+                    b.HasOne("ALICE.Server.Data.Message", "Message")
+                        .WithOne("Image")
+                        .HasForeignKey("ALICE.Server.Data.Image", "MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Message");
+                });
+
             modelBuilder.Entity("ALICE.Server.Data.Message", b =>
                 {
                     b.HasOne("ALICE.Server.Data.Conversation", "Conversation")
@@ -111,6 +152,11 @@ namespace ALICE.Server.Migrations
             modelBuilder.Entity("ALICE.Server.Data.Conversation", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("ALICE.Server.Data.Message", b =>
+                {
+                    b.Navigation("Image");
                 });
 #pragma warning restore 612, 618
         }

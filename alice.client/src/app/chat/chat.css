@@ -30,3 +30,8 @@ input {
   flex: 1;
   padding: 10px;
 }
+
+img {
+  max-width: 400px;
+  width: 100%;
+}

@@ -11,6 +11,8 @@ public static class SummaryPrompt
         Keep: decisions made, corrections, unfinished tasks, important details,
         and any exact wording the user cared about.
         Drop: greetings, small talk, and anything repeated.
+        Also drop anything that was later forgotten (see "[memory] Forgot ..." notes) or that the user
+        asked to forget: leave it out completely and do not mention that it was forgotten.
 
         Write short bullet points, 300 words at most. If it would be longer,
         shorten the least important points instead of dropping corrections or tasks.

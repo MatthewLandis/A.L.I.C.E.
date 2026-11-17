@@ -1,17 +1,18 @@
-using OpenAI.Chat;
+using OpenAI.Responses;
 using ALICE.Server.Data;
 
 namespace ALICE.Server.Prompts;
 
 // The tools ALICE can call to manage her long-term memory.
 // The server runs them against the Memories table.
-public static class MemoryTool
+public static class MemoryTools
 {
     // save_memory: remember a brand-new fact.
     public const string Name = "save_memory";
 
-    public static readonly ChatTool Definition = ChatTool.CreateFunctionTool(
+    public static readonly FunctionTool Definition = ResponseTool.CreateFunctionTool(
         functionName: Name,
+        strictModeEnabled: false,
         functionDescription:
             "Save a NEW long-term fact about the user so you remember it in future conversations. " +
             "Use it for lasting things like their name, preferences, projects, or important details. " +
@@ -32,8 +33,9 @@ public static class MemoryTool
     // update_memory: replace a fact she already has (by its Id) with a corrected one.
     public const string UpdateName = "update_memory";
 
-    public static readonly ChatTool UpdateDefinition = ChatTool.CreateFunctionTool(
+    public static readonly FunctionTool UpdateDefinition = ResponseTool.CreateFunctionTool(
         functionName: UpdateName,
+        strictModeEnabled: false,
         functionDescription:
             "Replace a fact you already remember when the user corrects or changes it. " +
             "Example: you remember [2] \"User's favorite color is blue\" and the user says it is now green: " +
@@ -58,8 +60,9 @@ public static class MemoryTool
     // forget_memory: delete a fact (by its Id) that is wrong, outdated, or the user wants gone.
     public const string ForgetName = "forget_memory";
 
-    public static readonly ChatTool ForgetDefinition = ChatTool.CreateFunctionTool(
+    public static readonly FunctionTool ForgetDefinition = ResponseTool.CreateFunctionTool(
         functionName: ForgetName,
+        strictModeEnabled: false,
         functionDescription:
             "Delete a fact you remember when the user asks you to forget it, or when it is no longer true " +
             "and there is nothing to replace it with. If the fact just changed, use update_memory instead.",
