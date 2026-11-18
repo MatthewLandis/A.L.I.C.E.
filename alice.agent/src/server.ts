@@ -184,7 +184,27 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(404).end();
 });
 
+// If ALICE's server goes away (e.g. Visual Studio's Stop button kills it instantly), shut down too,
+// so a leftover worker never blocks the port for the next run.
+const PARENT_PID = Number(process.env.ALICE_PARENT_PID ?? 0);
+if (PARENT_PID > 0) {
+  setInterval(() => {
+    try {
+      process.kill(PARENT_PID, 0); // signal 0 = "are you still there?" (doesn't actually stop it)
+    } catch {
+      console.log('alice.agent: ALICE.Server is gone, shutting down.');
+      process.exit(0);
+    }
+  }, 2000).unref();
+}
+
 // 127.0.0.1 = only programs on this computer can connect.
+server.on('error', (err: NodeJS.ErrnoException) => {
+  if (err.code === 'EADDRINUSE') console.error(`alice.agent: port ${PORT} is already in use (an old worker still running?).`);
+  else console.error('alice.agent:', err);
+  process.exit(1);
+});
+
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`alice.agent listening on 127.0.0.1:${PORT}, workspace ${WORKSPACE}, model ${MODEL}`);
 });

@@ -60,6 +60,8 @@ public class AgentWorkerHost(AgentSettings settings, IConfiguration config, IWeb
             start.Environment["ALICE_AGENT_MODEL"] = settings.Model;
             start.Environment["ALICE_AGENT_MAX_BUDGET_USD"] = settings.MaxBudgetUsd.ToString(System.Globalization.CultureInfo.InvariantCulture);
             start.Environment["ALICE_AGENT_MAX_TURNS"] = settings.MaxTurns.ToString();
+            // The worker watches this process and exits if it disappears (even if killed without warning).
+            start.Environment["ALICE_PARENT_PID"] = Environment.ProcessId.ToString();
 
             try
             {
