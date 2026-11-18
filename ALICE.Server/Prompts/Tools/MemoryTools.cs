@@ -1,7 +1,7 @@
 using OpenAI.Responses;
 using ALICE.Server.Data;
 
-namespace ALICE.Server.Prompts;
+namespace ALICE.Server.Prompts.Tools;
 
 // The tools ALICE can call to manage her long-term memory.
 // The server runs them (see Services/MemoryService.cs) against the Memories table.

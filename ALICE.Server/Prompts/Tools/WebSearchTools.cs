@@ -1,6 +1,6 @@
 using OpenAI.Responses;
 
-namespace ALICE.Server.Prompts;
+namespace ALICE.Server.Prompts.Tools;
 
 // OpenAI's built-in web search. Unlike the memory tools, OpenAI runs this one itself:
 // it searches, reads pages, and hands ALICE the results. Our server never sees a "call".

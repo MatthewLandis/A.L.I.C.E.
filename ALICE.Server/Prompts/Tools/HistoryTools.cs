@@ -1,6 +1,6 @@
 using OpenAI.Responses;
 
-namespace ALICE.Server.Prompts;
+namespace ALICE.Server.Prompts.Tools;
 
 // search_history: lets ALICE look through ALL past conversations, not just the current one.
 // The server runs it with PostgreSQL full-text search (see Services/HistoryService.cs).

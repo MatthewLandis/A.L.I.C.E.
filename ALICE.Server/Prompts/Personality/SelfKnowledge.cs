@@ -1,4 +1,4 @@
-namespace ALICE.Server.Prompts;
+namespace ALICE.Server.Prompts.Personality;
 
 // What ALICE knows about how she herself works, so she describes HER system
 // (not ChatGPT's or anyone else's) when asked. Update this when her abilities change.

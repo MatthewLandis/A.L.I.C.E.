@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using OpenAI.Responses;
 using ALICE.Server.Data;
 using ALICE.Server.Prompts;
+using ALICE.Server.Prompts.Personality;
+using ALICE.Server.Prompts.Tools;
 
 namespace ALICE.Server.Services;
 
@@ -209,7 +211,13 @@ public class ChatPipeline(
             // (encrypted) reasoning back to hand it to her again during a tool round.
             IncludedProperties = { IncludedResponseProperty.ReasoningEncryptedContent },
         };
-        // Run by our server (memory tools only in normal chats):
+        // Her tools (defined in Prompts/Tools/).
+        // Run by OpenAI:
+        options.Tools.Add(WebSearchTools.Tool);
+        options.Tools.Add(ImageTools.Tool);
+        // Run by our server (see RunTool). Temporary chats can't change stored data,
+        // so they only get search_history.
+        options.Tools.Add(HistoryTools.SearchDefinition);
         if (memoryTools)
         {
             options.Tools.Add(MemoryTools.Definition);
@@ -217,10 +225,6 @@ public class ChatPipeline(
             options.Tools.Add(MemoryTools.ForgetDefinition);
             options.Tools.Add(HistoryTools.EraseDefinition);
         }
-        options.Tools.Add(HistoryTools.SearchDefinition);
-        // Run by OpenAI:
-        options.Tools.Add(WebSearchTools.Tool);
-        options.Tools.Add(ImageTools.Tool);
 
         foreach (var item in input)
             options.InputItems.Add(item);
@@ -273,16 +277,7 @@ public class ChatPipeline(
 
             foreach (var call in calls)
             {
-                // Only these tools can run. Anything else is refused, whatever the model asks for.
-                string result = (call.FunctionName, memoryTools) switch
-                {
-                    (MemoryTools.Name, true) => await memory.Save(call.FunctionArguments),
-                    (MemoryTools.UpdateName, true) => await memory.Update(call.FunctionArguments),
-                    (MemoryTools.ForgetName, true) => await memory.Forget(call.FunctionArguments),
-                    (HistoryTools.EraseName, true) => await memory.EraseHistory(call.FunctionArguments),
-                    (HistoryTools.SearchName, _) => await history.Search(call.FunctionArguments, visibleIds),
-                    _ => $"Unknown tool: {call.FunctionName}",
-                };
+                string result = await RunTool(call, memoryTools);
                 logger.LogInformation("Tool {Tool} → {Result}", call.FunctionName, result.Split('\n')[0]);
                 options.InputItems.Add(ResponseItem.CreateFunctionCallOutputItem(call.CallId, result));
             }
@@ -292,6 +287,22 @@ public class ChatPipeline(
         if (onDelta is not null) await onDelta(stuck);
         return stuck;
     }
+
+    // Runs one of OUR tools (the "function calling" ones in MemoryTools.cs and HistoryTools.cs).
+    // Only these can run; anything else is refused, whatever the model asks for.
+    // Web search and image generation never come here: OpenAI runs those itself.
+    private async Task<string> RunTool(FunctionCallResponseItem call, bool normalChat) =>
+        (call.FunctionName, normalChat) switch
+        {
+            // facts (Memories table)
+            (MemoryTools.Name, true) => await memory.Save(call.FunctionArguments),
+            (MemoryTools.UpdateName, true) => await memory.Update(call.FunctionArguments),
+            (MemoryTools.ForgetName, true) => await memory.Forget(call.FunctionArguments),
+            // past chats (Messages table)
+            (HistoryTools.SearchName, _) => await history.Search(call.FunctionArguments, visibleIds),
+            (HistoryTools.EraseName, true) => await memory.EraseHistory(call.FunctionArguments),
+            _ => $"Unknown tool: {call.FunctionName}",
+        };
 
     private async Task EmbedNow(params Message[] messages)
     {

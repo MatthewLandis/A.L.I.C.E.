@@ -1,4 +1,4 @@
-﻿namespace ALICE.Server.Prompts;
+﻿namespace ALICE.Server.Prompts.Personality;
 
 public class ALICEPersonality
 {
