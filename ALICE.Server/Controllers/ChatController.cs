@@ -30,6 +30,10 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
     //   data: {"type":"delta","text":"Hel"}
     //   data: {"type":"delta","text":"lo!"}
     //   data: {"type":"done","conversationId":12,"reply":"Hello!","imageUrl":null}
+    // While Claude works on a task there are also:
+    //   data: {"type":"progress","text":"Running: npm test"}
+    //   data: {"type":"approval","id":"…","title":"Edit chat.ts","detail":"- old\n+ new"}
+    //   data: {"type":"approval_done","id":"…","approved":true}
     // or, if something went wrong:
     //   data: {"type":"error","message":"..."}
     [HttpPost("stream")]
@@ -46,7 +50,11 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
 
         try
         {
-            ChatResponse result = await pipeline.Handle(request, text => Send(new { type = "delta", text }));
+            ChatResponse result = await pipeline.Handle(
+                request,
+                onDelta: text => Send(new { type = "delta", text }),
+                onEvent: Send,                       // Claude's progress lines and approval cards
+                cancel: HttpContext.RequestAborted); // page closed → stop (including Claude)
             await Send(new { type = "done", result.ConversationId, result.Reply, result.ImageUrl });
         }
         catch (ConversationNotFoundException ex)

@@ -28,6 +28,25 @@
   </form>
   @for (msg of messages(); track $index) {
   @if (msg.role === 'alice') {
+  @if (msg.activity?.length) {
+  <ul class="activity">
+    @for (line of msg.activity; track $index) {
+    <li>{{ line }}</li>
+    }
+  </ul>
+  }
+  @for (card of msg.approvals; track card.id) {
+  <div class="approval">
+    <strong>{{ card.title }}</strong>
+    <pre>{{ card.detail }}</pre>
+    @if (card.state === 'waiting') {
+    <button type="button" (click)="answer(card, true)">Approve</button>
+    <button type="button" (click)="answer(card, false)">Deny</button>
+    } @else {
+    <small>{{ card.state === 'approved' ? 'Approved' : 'Denied' }}</small>
+    }
+  </div>
+  }
   <div class="alice" [innerHTML]="(msg.text || '…') | markdown"></div>
   <small>{{ msg.time | date: 'shortTime' }}</small>
   } @else {

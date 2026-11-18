@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router'; // lets the HTML link to the Memor
 import { defer, finalize, retry } from 'rxjs';
 import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
-import { ChatMessage, ConversationInfo, StreamEvent } from '../interfaces/interfaces';
+import { Approval, ChatMessage, ConversationInfo, StreamEvent } from '../interfaces/interfaces';
 
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
 const SAVED_CHAT_KEY = 'alice.conversationId';
@@ -80,9 +80,37 @@ export class Chat {
         saveChat(event.conversationId);
         if (isNewChat) this.loadConversations(); // a new chat now exists: refresh the list
       }
+    } else if (event.type === 'progress') {
+      // Add a line to the list of what Claude is doing.
+      this.messages.update((list) => list.map((m, i) => (i === index ? { ...m, activity: [...(m.activity ?? []), event.text] } : m)));
+    } else if (event.type === 'approval') {
+      // A new Approve/Deny card.
+      const card: Approval = { id: event.id, title: event.title, detail: event.detail, state: 'waiting' };
+      this.messages.update((list) => list.map((m, i) => (i === index ? { ...m, approvals: [...(m.approvals ?? []), card] } : m)));
+    } else if (event.type === 'approval_done') {
+      this.setApprovalState(event.id, event.approved ? 'approved' : 'denied');
     } else {
       this.updateMessage(index, { text: 'Error: ' + event.message });
     }
+  }
+
+  // You clicked Approve or Deny on a card.
+  answer(approval: Approval, approve: boolean) {
+    this.setApprovalState(approval.id, approve ? 'approved' : 'denied'); // update the card right away
+    this.chat.answerApproval(approval.id, approve).subscribe({
+      error: (err) => {
+        console.log(err); // e.g. it timed out already
+        this.setApprovalState(approval.id, 'denied');
+      },
+    });
+  }
+
+  // Finds the card with this id (in whichever message has it) and changes its state.
+  private setApprovalState(id: string, state: Approval['state']) {
+    this.messages.update((list) => list.map((m) => ({
+      ...m,
+      approvals: m.approvals?.map((a) => (a.id === id ? { ...a, state } : a)),
+    })));
   }
 
   // Show a saved chat: ask the server for its messages and put them on screen.

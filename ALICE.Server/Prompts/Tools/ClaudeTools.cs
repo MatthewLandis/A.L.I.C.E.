@@ -1,0 +1,35 @@
+using OpenAI.Responses;
+
+namespace ALICE.Server.Prompts.Tools;
+
+// ask_claude: hands a coding task on the ALICE project to Claude, a coding agent that can read and
+// edit ALICE's files and run commands (see alice.agent). Runs on our server, like the memory tools.
+// Before Claude starts, the user must approve the task; then every edit and command is approved too.
+public static class ClaudeTools
+{
+    public const string Name = "ask_claude";
+
+    public static readonly FunctionTool Definition = ResponseTool.CreateFunctionTool(
+        functionName: Name,
+        strictModeEnabled: true,
+        functionDescription:
+            "Hand a coding task on the A.L.I.C.E. project (this app's own code) to Claude, a coding agent that can " +
+            "read the project's files, edit them, and run commands such as builds and tests. Use it when the user asks " +
+            "you to write, change, fix, or investigate ALICE's code. Not for general questions or other projects. " +
+            "Describe the task completely and specifically (Claude doesn't see this conversation). " +
+            "The user is asked to approve the task before it starts, and approves every edit and command. " +
+            "When it finishes, show the user Claude's report, including any code exactly as Claude wrote it.",
+        functionParameters: BinaryData.FromString("""
+            {
+              "type": "object",
+              "properties": {
+                "task": {
+                  "type": "string",
+                  "description": "The complete task for Claude, e.g. \"In alice.client, add a Clear button to the chat page that empties the message list.\""
+                }
+              },
+              "required": ["task"],
+              "additionalProperties": false
+            }
+            """));
+}

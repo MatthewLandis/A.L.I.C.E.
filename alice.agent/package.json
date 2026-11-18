@@ -1,0 +1,16 @@
+{
+  "name": "alice.agent",
+  "private": true,
+  "type": "module",
+  "description": "ALICE's coding worker: runs the Claude Agent SDK on the ALICE folder, with permission rules.",
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test src/*.test.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.316"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2"
+  }
+}

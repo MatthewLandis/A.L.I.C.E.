@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using OpenAI.Responses;
 using ALICE.Server.Data;
@@ -32,7 +33,8 @@ public class ConversationNotFoundException(int id) : Exception($"Conversation {i
 // (onDelta = null means "don't stream").
 public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
-    ConversationLocks locks, IEmbedder embedder, ILogger<ChatPipeline> logger)
+    ConversationLocks locks, IEmbedder embedder, ClaudeAgentClient claude, ApprovalBroker approvals,
+    ILogger<ChatPipeline> logger)
 {
     // Temporary chats only send this many earlier messages from the browser.
     private const int MaxTemporaryHistory = 20;
@@ -56,8 +58,19 @@ public class ChatPipeline(
     private int? contextTokens;
     private List<int> visibleIds = [];
 
-    public async Task<ChatResponse> Handle(ChatRequest request, Func<string, Task>? onDelta = null)
+    // Set by Handle: where live events go, and the "user left" signal (stops Claude too).
+    private Func<object, Task>? onEvent;
+    private CancellationToken cancel;
+    private decimal claudeCost;   // what Claude tasks cost during this message (from the Agent SDK's estimate)
+
+    // onDelta: receives each piece of ALICE's reply text (streaming).
+    // onEvent: receives other live events for the chat, like Claude's progress and approval cards.
+    public async Task<ChatResponse> Handle(ChatRequest request, Func<string, Task>? onDelta = null,
+        Func<object, Task>? onEvent = null, CancellationToken cancel = default)
     {
+        this.onEvent = onEvent;
+        this.cancel = cancel;
+
         if (request.Temporary)
             return await HandleTemporary(request, onDelta);
 
@@ -145,6 +158,8 @@ public class ChatPipeline(
 
             // 7. Save memory notes, then her reply with its image, token usage and cost.
             decimal? cost = ai.EstimateCost(webSearches, newImage is null ? 0 : 1);
+            if (claudeCost > 0)
+                cost = (cost ?? 0) + claudeCost;   // Claude's cost is always known; OpenAI's needs prices set
             foreach (string note in memory.Notes)
                 db.Messages.Add(new Message { ConversationId = conversation.Id, Role = "memory", Text = "[memory] " + note });
             var aliceMessage = new Message
@@ -224,6 +239,9 @@ public class ChatPipeline(
             options.Tools.Add(MemoryTools.UpdateDefinition);
             options.Tools.Add(MemoryTools.ForgetDefinition);
             options.Tools.Add(HistoryTools.EraseDefinition);
+            // Claude needs the live chat (to show approval cards), so only when streaming.
+            if (onEvent is not null)
+                options.Tools.Add(ClaudeTools.Definition);
         }
 
         foreach (var item in input)
@@ -301,8 +319,50 @@ public class ChatPipeline(
             // past chats (Messages table)
             (HistoryTools.SearchName, _) => await history.Search(call.FunctionArguments, visibleIds),
             (HistoryTools.EraseName, true) => await memory.EraseHistory(call.FunctionArguments),
+            // coding (Claude, see Services/ClaudeAgent.cs)
+            (ClaudeTools.Name, true) => await AskClaude(call.FunctionArguments),
             _ => $"Unknown tool: {call.FunctionName}",
         };
+
+    // ask_claude: you approve the task, then Claude works on ALICE's code while its progress and
+    // approval cards (every edit and command) appear live in the chat. Its report goes back to ALICE.
+    private async Task<string> AskClaude(BinaryData arguments)
+    {
+        using JsonDocument json = JsonDocument.Parse(arguments);
+        string task = (json.RootElement.GetProperty("task").GetString() ?? "").Trim();
+        if (task.Length == 0)
+            return "No task was given.";
+        if (onEvent is null)
+            return "Claude can only be used in the live (streaming) chat.";
+        if (!await claude.IsRunning())
+            return "Claude's worker isn't running right now (the server log says why). Tell the user.";
+
+        // 1. Nothing happens until you approve the task itself. A web page or a stored message can't
+        //    start Claude on its own: only your click on this card can.
+        var (id, answer) = approvals.Ask(cancel);
+        await onEvent(new { type = "approval", id, title = "Let Claude work on ALICE's code?", detail = task });
+        bool approved = await answer;
+        await onEvent(new { type = "approval_done", id, approved });
+        if (!approved)
+            return "The user declined to start this Claude task. Nothing was changed.";
+
+        // 2. Claude works. Its progress lines and approval cards are passed straight to the chat.
+        try
+        {
+            AgentResult result = await claude.RunTask(task, e => onEvent(e), cancel);
+            claudeCost += result.CostUsd;
+            logger.LogInformation("Claude finished in {Turns} turn(s), about ${Cost:0.00}.", result.Turns, result.CostUsd);
+
+            string report = result.Report.Length > 12_000 ? result.Report[..12_000] + "\n…(report cut short)" : result.Report;
+            return $"Claude finished{(result.IsError ? " with a problem" : "")} after {result.Turns} step(s), costing about ${result.CostUsd:0.00}.\n" +
+                   $"Claude's report (show it to the user, including code exactly as written):\n{report}";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Claude task failed.");
+            return $"Claude's task failed: {ex.Message}";
+        }
+    }
 
     private async Task EmbedNow(params Message[] messages)
     {

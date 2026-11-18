@@ -24,6 +24,11 @@ class FakeChatService {
     this.streams.push(s);
     return s;
   }
+  answers: { id: string; approve: boolean }[] = [];
+  answerApproval(id: string, approve: boolean) {
+    this.answers.push({ id, approve });
+    return of(undefined);
+  }
   getConversations() {
     this.conversationsLoaded++;
     return of([]);
@@ -160,6 +165,27 @@ describe('Chat', () => {
     expect(chat.conversationId()).toBeNull();
     expect(chat.messages()).toEqual([]);
     expect(localStorage.getItem('alice.conversationId')).toBeNull();
+  });
+
+  it("shows Claude's progress and approval cards, and sends your answer", () => {
+    const chat = create();
+    chat.draft.set('Have Claude add a Clear button');
+    chat.send();
+
+    fake.streams[0].next({ type: 'progress', text: 'Reading chat.html' });
+    fake.streams[0].next({ type: 'approval', id: 'a1', title: 'Edit chat.html', detail: '+ <button>Clear</button>' });
+
+    const reply = chat.messages()[1];
+    expect(reply.activity).toEqual(['Reading chat.html']);
+    expect(reply.approvals?.[0]).toMatchObject({ id: 'a1', state: 'waiting' });
+
+    chat.answer(reply.approvals![0], true);
+    expect(fake.answers).toEqual([{ id: 'a1', approve: true }]);
+    expect(chat.messages()[1].approvals?.[0].state).toBe('approved');
+
+    fake.streams[0].next({ type: 'approval', id: 'a2', title: 'Run a command', detail: 'git status' });
+    fake.streams[0].next({ type: 'approval_done', id: 'a2', approved: false }); // e.g. timed out
+    expect(chat.messages()[1].approvals?.[1].state).toBe('denied');
   });
 
   it('ignores blank messages', () => {

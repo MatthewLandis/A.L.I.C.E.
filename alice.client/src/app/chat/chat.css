@@ -35,3 +35,17 @@ img {
   max-width: 400px;
   width: 100%;
 }
+
+/* Claude's approval cards: keep long code changes inside the card. */
+.approval {
+  width: 100%;
+  max-width: 600px;
+  border: 1px solid;
+  padding: 10px;
+}
+
+.approval pre {
+  max-height: 300px;
+  overflow: auto;
+  white-space: pre-wrap;
+}

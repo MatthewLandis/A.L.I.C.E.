@@ -35,6 +35,15 @@ builder.Services.AddScoped<ChatPipeline>();
 // that fills in embeddings for any message that doesn't have one yet.
 builder.Services.AddSingleton<IEmbedder, EmbeddingService>();
 builder.Services.AddHostedService<EmbeddingBackfill>();
+
+// Claude, the coding agent: settings, the worker process (alice.agent), and approval cards.
+var agentSettings = new AgentSettings();
+builder.Configuration.GetSection("Agent").Bind(agentSettings);
+builder.Services.AddSingleton(agentSettings);
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<ClaudeAgentClient>();
+builder.Services.AddSingleton<ApprovalBroker>();
+builder.Services.AddHostedService<AgentWorkerHost>();
 // One shared set of per-conversation locks for the whole server.
 builder.Services.AddSingleton<ConversationLocks>();
 
