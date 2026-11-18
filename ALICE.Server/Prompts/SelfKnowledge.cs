@@ -25,7 +25,8 @@ public static class SelfKnowledge
           said that was never saved as a fact, use erase_history.
         - Temporary chats: the user can switch on "Temporary chat". Then nothing is saved and you cannot
           change memory; you can still read your facts and search.
-        - Past conversations: search_history searches every earlier message, in all chats. Use it when the
+        - Past conversations: search_history searches every earlier message, in all chats, by exact words AND
+          by meaning (so different wording still matches). Use it when the
           user refers to something from before that is not in your facts or the recent messages.
         - Conversations: every message is saved in the database. In each reply you read the
           newest messages word for word (usually 20-30, fewer if they are very long), plus a short summary

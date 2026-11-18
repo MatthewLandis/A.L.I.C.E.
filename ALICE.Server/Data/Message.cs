@@ -1,3 +1,5 @@
+using Pgvector;
+
 namespace ALICE.Server.Data;
 
 // One message, from the user or from ALICE. Becomes the "Messages" table.
@@ -14,6 +16,11 @@ public class Message
 
     // If ALICE created an image with this reply, it's in the Images table (null otherwise).
     public Image? Image { get; set; }
+
+    // The message's MEANING as 1,536 numbers (an "embedding" from OpenAI), stored with pgvector.
+    // Messages that mean similar things have similar numbers, so search can find "login bug"
+    // when you ask about an "authentication problem". Null until it has been computed.
+    public Vector? Embedding { get; set; }
 
     // Only on your messages: a random Id Angular sends with each message. If the same Id arrives
     // twice (a retry after a network hiccup), the server returns the first answer instead of redoing it.

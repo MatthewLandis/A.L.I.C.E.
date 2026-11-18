@@ -15,14 +15,15 @@ public static class HistoryTools
             "Search all past conversations with the user (including older parts of this one that you only " +
             "see as a summary). Use it when the user refers to something discussed before that is not in your " +
             "saved facts or the recent messages, e.g. \"that Angular bug we fixed\" or \"what did I say about X\". " +
-            "Use a few specific keywords. If nothing is found, try different words once, then say you could not find it.",
+            "It matches both exact words and meaning, so describe what you're looking for in a few words " +
+            "(e.g. \"login problem on the website\"). If nothing is found, try different words once, then say you could not find it.",
         functionParameters: BinaryData.FromString("""
             {
               "type": "object",
               "properties": {
                 "query": {
                   "type": "string",
-                  "description": "Keywords to search for, e.g. \"angular proxy error\"."
+                  "description": "What to look for, in a few words, e.g. \"angular proxy error\"."
                 }
               },
               "required": ["query"],

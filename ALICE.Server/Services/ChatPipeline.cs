@@ -30,7 +30,7 @@ public class ConversationNotFoundException(int id) : Exception($"Conversation {i
 // (onDelta = null means "don't stream").
 public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
-    ConversationLocks locks, ILogger<ChatPipeline> logger)
+    ConversationLocks locks, IEmbedder embedder, ILogger<ChatPipeline> logger)
 {
     // Temporary chats only send this many earlier messages from the browser.
     private const int MaxTemporaryHistory = 20;
@@ -145,7 +145,7 @@ public class ChatPipeline(
             decimal? cost = ai.EstimateCost(webSearches, newImage is null ? 0 : 1);
             foreach (string note in memory.Notes)
                 db.Messages.Add(new Message { ConversationId = conversation.Id, Role = "memory", Text = "[memory] " + note });
-            db.Messages.Add(new Message
+            var aliceMessage = new Message
             {
                 ConversationId = conversation.Id,
                 Role = "alice",
@@ -157,9 +157,13 @@ public class ChatPipeline(
                 ReasoningTokens = ai.ReasoningTokens,
                 ContextTokens = contextTokens,
                 CostUsd = cost,
-            });
+            };
+            db.Messages.Add(aliceMessage);
             await db.SaveChangesAsync();
             ai.LogUsage(cost);
+
+            // 8. Make both messages findable by meaning right away (if this fails, the background job catches up).
+            await EmbedNow(userMessage, aliceMessage);
 
             string? imageUrl = newImage is null ? null : $"/api/images/{newImage.Id}";
             return new ChatResponse(conversation.Id, reply, imageUrl);
@@ -287,6 +291,21 @@ public class ChatPipeline(
         string stuck = "Sorry, I got stuck thinking about that. Could you try again?";
         if (onDelta is not null) await onDelta(stuck);
         return stuck;
+    }
+
+    private async Task EmbedNow(params Message[] messages)
+    {
+        try
+        {
+            List<Pgvector.Vector> vectors = await embedder.Embed(messages.Select(m => m.Text).ToList());
+            for (int i = 0; i < messages.Length; i++)
+                messages[i].Embedding = vectors[i];
+            await db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Embedding new messages failed; the background job will retry.");
+        }
     }
 
     // If this request was answered before, return that answer (null if it never got one).

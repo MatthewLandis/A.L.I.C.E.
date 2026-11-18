@@ -151,6 +151,9 @@ public partial class MemoryService(AliceDbContext db, IMemoryAI ai, IHistorySear
             if (!r.Changed || !candidates.TryGetValue(r.Id, out Message? message) || r.Text == message.Text)
                 continue;
             message.Text = r.Text;
+            // Its old embedding was made from the un-erased words and could still hint at them:
+            // clear it, so the background job re-embeds the redacted text.
+            message.Embedding = null;
             changedConversations.Add(message.ConversationId);
             redacted++;
         }

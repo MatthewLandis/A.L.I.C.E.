@@ -109,6 +109,23 @@ public class RulesTests
         Assert.Equal(6, chat.Skip(fold).Last().Id);    // the huge newest message is kept
     }
 
+    // ---------- hybrid search ranking ----------
+
+    [Fact]
+    public void HybridRank_prefers_messages_found_by_both_keyword_and_meaning()
+    {
+        // 30 is only 2nd and 3rd in each list, but it's in BOTH, so it beats each list's #1.
+        List<int> merged = HybridRank.Merge([10, 30, 40], [20, 50, 30]);
+        Assert.Equal(30, merged[0]);
+        Assert.Equal([30, 10, 20, 50, 40], merged);   // 50 is 2nd in its list, 40 only 3rd in its list
+    }
+
+    [Fact]
+    public void HybridRank_works_with_one_empty_list()
+    {
+        Assert.Equal([5, 6], HybridRank.Merge([5, 6], []));
+    }
+
     // ---------- reference data ----------
 
     [Fact]

@@ -33,5 +33,22 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
         modelBuilder.Entity<Message>().HasIndex(m => m.RequestId).IsUnique();
         modelBuilder.Entity<Message>().Property(m => m.RequestId).HasMaxLength(64);
         modelBuilder.Entity<Message>().Property(m => m.CostUsd).HasPrecision(12, 6);
+
+        if (Database.IsNpgsql())
+        {
+            // Meaning search (pgvector): a vector(1536) column, plus an HNSW index that finds the
+            // closest meanings quickly, measured by "cosine distance" (0 = same meaning, 2 = opposite).
+            modelBuilder.HasPostgresExtension("vector");
+            modelBuilder.Entity<Message>().Property(m => m.Embedding).HasColumnType($"vector({EmbeddingSize})");
+            modelBuilder.Entity<Message>().HasIndex(m => m.Embedding).HasMethod("hnsw").HasOperators("vector_cosine_ops");
+        }
+        else
+        {
+            // The in-memory database used by the tests doesn't understand vectors.
+            modelBuilder.Entity<Message>().Ignore(m => m.Embedding);
+        }
     }
+
+    // text-embedding-3-small returns 1,536 numbers per text.
+    public const int EmbeddingSize = 1536;
 }

@@ -31,13 +31,18 @@ builder.Services.AddScoped<MemoryService>();
 builder.Services.AddScoped<HistoryService>();
 builder.Services.AddScoped<IHistorySearch>(sp => sp.GetRequiredService<HistoryService>());
 builder.Services.AddScoped<ChatPipeline>();
+// Meaning search: turns text into embeddings (shared, one instance), and a background job
+// that fills in embeddings for any message that doesn't have one yet.
+builder.Services.AddSingleton<IEmbedder, EmbeddingService>();
+builder.Services.AddHostedService<EmbeddingBackfill>();
 // One shared set of per-conversation locks for the whole server.
 builder.Services.AddSingleton<ConversationLocks>();
 
 // ALICE's memory: the ALICE_Memory Postgres database.
 builder.Services.AddDbContext<AliceDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Alice")
-        ?? throw new InvalidOperationException("ConnectionStrings:Alice is not set")));
+        ?? throw new InvalidOperationException("ConnectionStrings:Alice is not set"),
+        npgsql => npgsql.UseVector()));   // lets EF Core read and write pgvector columns
 
 var app = builder.Build();
 

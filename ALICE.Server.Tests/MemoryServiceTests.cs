@@ -102,7 +102,7 @@ public class MemoryServiceTests
         using var db = Test.Db();
         db.Conversations.Add(new Conversation { Id = 1, Title = "chat", Summary = "- Likes pretzels." });
         db.Messages.AddRange(
-            new Message { Id = 10, ConversationId = 1, Role = "user", Text = "I love pretzels. Also, hi!" },
+            new Message { Id = 10, ConversationId = 1, Role = "user", Text = "I love pretzels. Also, hi!", Embedding = new Pgvector.Vector(new float[] { 1, 2 }) },
             new Message { Id = 11, ConversationId = 1, Role = "alice", Text = "Noted: pretzels!" },
             new Message { Id = 12, ConversationId = 1, Role = "user", Text = "The weather is nice." });
         db.Memories.Add(new Memory { Id = 5, Fact = "User loves pretzels.", MessageId = 10 });
@@ -127,6 +127,7 @@ public class MemoryServiceTests
         Assert.Empty(db.Memories);
         Assert.Equal([10, 11, 12], ai.RedactedIdsAsked.Order());   // source, its reply, and the search hit
         Assert.Equal("I love [erased]. Also, hi!", (await db.Messages.FindAsync(10))!.Text);
+        Assert.Null((await db.Messages.FindAsync(10))!.Embedding);   // old meaning cleared, re-embedded later
         Assert.Equal("Noted: pretzels!", (await db.Messages.FindAsync(11))!.Text);   // changed = false → untouched
         Assert.Equal(1, ai.SummaryRewrites);
         Assert.Equal("summary without it", (await db.Conversations.FindAsync(1))!.Summary);
