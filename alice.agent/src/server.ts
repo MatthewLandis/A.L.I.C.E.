@@ -15,11 +15,12 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 import { createSdkMcpServer, query, tool, type CanUseTool, type HookCallback, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import {
   ALWAYS_ALLOWED_TOOLS, CHECKLIST_TOOL, CODING_TOOLS, SDK_DENY_RULES,
-  blockReason, changeStats, countLines, describe, editedFile, pathOf, progressLine,
+  blockReason, changeStats, countLines, describe, editedFile, isGitPush, pathOf, progressLine,
 } from './rules.ts';
 
 // ---------- settings (all passed in by ALICE's C# server) ----------
@@ -43,7 +44,8 @@ ASP.NET Core back end in ALICE.Server, tests in ALICE.Server.Tests, this worker 
 You were asked by ALICE on behalf of her user. Rules:
 - Work only inside this folder. Every edit and command is shown to the user for approval; if one is denied,
   don't retry the same thing — adjust or explain.
-- Never push to git, never touch secrets (.env, user-secrets), never delete folders.
+- Only push to git (GitHub) when the task asks you to; the user approves every push. Never force-push,
+  never push to or from main/master. Never touch secrets (.env, user-secrets), never delete folders.
 - Keep changes small and focused on the task. Run the relevant build or tests when it makes sense.
 - For any task with more than one step, call update_checklist first with all the steps, and update it as you go.
 - Before each step, write one or two short sentences saying what you're about to do and why — the user reads
@@ -73,6 +75,15 @@ function waitForApproval(id: string, signal: AbortSignal): Promise<Decision> {
   });
 }
 
+// Runs a read-only git command in the ALICE folder; returns its output, or undefined if it failed.
+function git(args: string): string | undefined {
+  try {
+    return execSync(`git ${args}`, { cwd: WORKSPACE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return undefined;
+  }
+}
+
 // ---------- running one task ----------
 type Send = (event: Record<string, unknown>) => void;
 
@@ -80,7 +91,9 @@ async function runTask(task: string, send: Send, abort: AbortController): Promis
   // 1. Hard safety check before EVERY tool call (runs even for allowed tools).
   const safetyHook: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
-    const reason = blockReason(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, WORKSPACE);
+    const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
+    const branch = isGitPush(String(toolInput['command'] ?? '')) ? git('rev-parse --abbrev-ref HEAD') : undefined;
+    const reason = blockReason(input.tool_name, toolInput, WORKSPACE, branch);
     if (reason === null) return {};
     send({ type: 'progress', text: reason });
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
@@ -91,7 +104,13 @@ async function runTask(task: string, send: Send, abort: AbortController): Promis
 
   // 2. Anything that needs permission (edits, commands, web) → ask the user.
   const askUser: CanUseTool = async (toolName, input, { signal }): Promise<PermissionResult> => {
-    const { title, detail } = describe(toolName, input, WORKSPACE);
+    let { title, detail } = describe(toolName, input, WORKSPACE);
+    // A push card shows exactly what would be published: the branch and the commits not on GitHub yet.
+    if (isGitPush(String(input['command'] ?? ''))) {
+      const branch = git('rev-parse --abbrev-ref HEAD') ?? '?';
+      const commits = git('log --oneline @{u}..HEAD') ?? git('log --oneline -5');
+      detail += `\n\nBranch: ${branch}\nCommits that would be published:\n${commits || '(none: nothing new to push)'}`;
+    }
     const file = editedFile(toolName, input, WORKSPACE);   // null for commands, web, etc.
     const allow: PermissionResult = { behavior: 'allow', updatedInput: input };
 

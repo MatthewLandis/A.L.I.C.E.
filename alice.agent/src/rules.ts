@@ -4,7 +4,10 @@ import path from 'node:path';
 // Never allowed, even if you click Approve. Checked by our PreToolUse hook (see server.ts),
 // which runs before anything else — and also listed as SDK deny rules as a second layer.
 export const NEVER_ALLOWED_COMMANDS: RegExp[] = [
-  /\bgit\s+push\b/i,                         // changes reach GitHub only when YOU push
+  // A normal push is allowed WITH your approval card (see isGitPush). These kinds never are:
+  /\bgit\s+push\b.*\s(--force(-with-lease)?|-f|--delete|-d|--mirror|--prune)\b/i, // overwrite or erase history on GitHub
+  /\bgit\s+push\b.*\s\+\S/,                  // "+branch" is also a force push
+  /\bgit\s+push\b.*\b(main|master)\b/i,      // main only changes by your own decision
   /\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f)/i, // throws away work
   /\brm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)\b/i, // rm -rf
   /\bRemove-Item\b.*-Recurse/i,              // PowerShell recursive delete
@@ -23,8 +26,8 @@ export const NEVER_TOUCH_PATHS: RegExp[] = [
 
 // The SDK's own deny rules (second layer behind the hook).
 export const SDK_DENY_RULES = [
-  'Bash(git push *)',
-  'Bash(git push)',
+  'Bash(git push --force *)',
+  'Bash(git push -f *)',
   'Bash(rm -rf *)',
   'Edit(/**/.env*)',
   'Read(/**/.env*)',
@@ -77,8 +80,14 @@ export function pathOf(input: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
+// Is this command a git push? (Pushes get their own clearly worded approval card.)
+export function isGitPush(command: string): boolean {
+  return /\bgit\s+push\b/i.test(command);
+}
+
 // The hard safety check, run before EVERY tool call. Returns a reason to block it, or null if OK.
-export function blockReason(toolName: string, input: Record<string, unknown>, workspace: string): string | null {
+// currentBranch: the branch checked out right now (pushing while on main/master is blocked).
+export function blockReason(toolName: string, input: Record<string, unknown>, workspace: string, currentBranch?: string): string | null {
   const target = pathOf(input);
   if (target !== undefined) {
     if (!isInsideWorkspace(target, workspace)) return `Blocked: ${target} is outside the ALICE folder.`;
@@ -88,6 +97,8 @@ export function blockReason(toolName: string, input: Record<string, unknown>, wo
     const command = String(input['command'] ?? '');
     const rule = NEVER_ALLOWED_COMMANDS.find((r) => r.test(command));
     if (rule) return `Blocked: this command is never allowed for ALICE's Claude (${command}).`;
+    if (isGitPush(command) && /^(main|master)$/i.test(currentBranch ?? ''))
+      return `Blocked: pushing while on the ${currentBranch} branch is never allowed for ALICE's Claude.`;
     if (NEVER_TOUCH_PATHS.some((p) => p.test(command))) return 'Blocked: the command touches a protected file (secrets or git data).';
   }
   return null;
@@ -122,8 +133,12 @@ export function describe(toolName: string, input: Record<string, unknown>, works
     case 'NotebookEdit':
       return { title: `Edit notebook ${rel(file ?? '?')}`, detail: clip(String(input['new_source'] ?? '')) };
     case 'Bash':
-    case 'PowerShell':
-      return { title: `Run a command`, detail: clip(String(input['command'] ?? '')) };
+    case 'PowerShell': {
+      const command = String(input['command'] ?? '');
+      return isGitPush(command)
+        ? { title: '⚠ Push to GitHub — this publishes your commits', detail: clip(command) }
+        : { title: `Run a command`, detail: clip(command) };
+    }
     case 'WebFetch':
       return { title: `Open a web page`, detail: String(input['url'] ?? '') };
     case 'WebSearch':

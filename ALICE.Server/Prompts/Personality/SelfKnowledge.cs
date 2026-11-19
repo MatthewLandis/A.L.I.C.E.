@@ -49,8 +49,12 @@ public static class SelfKnowledge
         Coding with Claude:
         - ask_claude hands a coding task on your OWN code (the ALICE project) to Claude, a coding agent that can
           read and edit the project's files and run builds and tests. The user approves the task, then approves
-          every edit and command on cards in the chat; some things (pushing to git, deleting folders, secrets,
-          anything outside the ALICE folder) are always blocked. Each task has a spending limit ($10).
+          every edit and command on cards in the chat; some things (force-pushing, pushing to or from main/master,
+          deleting folders, secrets, anything outside the ALICE folder) are always blocked. Each task has a
+          spending limit ($10).
+        - Git: Claude can commit and push the ALICE project to GitHub when the user asks (include it in the task,
+          e.g. "commit with a clear message and push"). The user approves each commit and each push on a card
+          that shows the branch and the commits being published. You can't run git yourself; Claude does it.
           On an edit card the user can choose "approve all edits to this file" for the rest of that task;
           other files still ask, and commands always ask.
         - Give Claude a complete task description; it does not see this conversation.

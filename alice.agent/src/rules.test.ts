@@ -31,6 +31,19 @@ test('secrets and git data are blocked even inside ALICE', () => {
   assert.match(blockReason('Bash', { command: 'type %APPDATA%\\Microsoft\\UserSecrets\\x\\secrets.json' }, ROOT) ?? '', /protected/);
 });
 
+test('a normal push is allowed (it gets an approval card), risky pushes never are', () => {
+  const branch = 'feature/chat-ui';
+  assert.equal(blockReason('Bash', { command: 'git push' }, ROOT, branch), null);
+  assert.equal(blockReason('Bash', { command: 'git push origin feature/chat-ui' }, ROOT, branch), null);
+  for (const command of ['git push --force', 'git push -f origin x', 'git push --force-with-lease', 'git push origin +feature/x',
+    'git push origin --delete feature/x', 'git push --mirror', 'git push origin main', 'git push origin HEAD:master'])
+    assert.notEqual(blockReason('Bash', { command }, ROOT, branch), null, command);
+  // on main itself, even a plain "git push" is blocked
+  assert.match(blockReason('Bash', { command: 'git push' }, ROOT, 'main') ?? '', /main branch/);
+  // and the card says clearly what it is
+  assert.match(describe('Bash', { command: 'git push' }, ROOT).title, /Push to GitHub/);
+});
+
 test('dangerous commands are never allowed', () => {
   for (const command of ['git push origin main', 'git reset --hard HEAD~1', 'rm -rf alice.client', 'Remove-Item -Recurse -Force .\\bin', 'rmdir /s /q x', 'dotnet user-secrets list']) {
     assert.notEqual(blockReason('Bash', { command }, ROOT), null, command);
