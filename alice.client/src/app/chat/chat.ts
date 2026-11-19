@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common'; // step 1: bring DatePipe into this file
 import { FormsModule } from '@angular/forms'; // gives <form> the (ngSubmit) event, which stops the page reload
 import { RouterLink } from '@angular/router'; // lets the HTML link to the Memory page
@@ -27,8 +27,19 @@ export class Chat {
   readonly conversations = signal<ConversationInfo[]>([]); // past chats, newest first
   readonly temporary = signal(false); // true = nothing is saved, memory can't change
 
+  // ---- The "Thinking… 12s" timer ----
+  private readonly startedAt = signal<number | null>(null); // when you pressed Send (null = not waiting)
+  private readonly now = signal(Date.now());                // updated every second while waiting
+  private ticker?: ReturnType<typeof setInterval>;
+  // computed(...) recalculates by itself whenever startedAt or now changes, so the text updates every second.
+  readonly elapsed = computed(() => {
+    const start = this.startedAt();
+    return start === null ? '' : formatElapsed(this.now() - start);
+  });
+
   // Runs once when the page opens: load the past-chats list, and reopen the last chat if there was one.
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearInterval(this.ticker)); // stop the timer if the page goes away
     this.loadConversations();
     const savedId = readSavedChat();
     if (savedId !== null) this.openChat(savedId);
@@ -49,6 +60,7 @@ export class Chat {
     this.addMessage('user', text);
     this.draft.set('');
     this.sending.set(true);
+    this.startTimer();
     this.addMessage('alice', ''); // an empty reply that fills in as her words arrive
     const index = this.messages().length - 1;
 
@@ -59,7 +71,10 @@ export class Chat {
     })
       .pipe(
         retry({ count: 1, delay: 1000 }),
-        finalize(() => this.sending.set(false)), // runs once at the end, success or failure
+        finalize(() => {                          // runs once at the end, success or failure
+          this.sending.set(false);
+          this.stopTimer();
+        }),
       )
       .subscribe({
         next: (event) => this.handleEvent(event, index, isNewChat),
@@ -68,6 +83,18 @@ export class Chat {
           this.updateMessage(index, { text: 'Sorry, I could not reach ALICE. Please try again.' });
         },
       });
+  }
+
+  private startTimer() {
+    clearInterval(this.ticker);
+    this.startedAt.set(Date.now());
+    this.now.set(Date.now());
+    this.ticker = setInterval(() => this.now.set(Date.now()), 1000); // tick once a second
+  }
+
+  private stopTimer() {
+    clearInterval(this.ticker);
+    this.startedAt.set(null);
   }
 
   // Keys pressed in the message box. Enter sends; Shift+Enter is left alone, so the box adds a new line.
@@ -169,6 +196,14 @@ export class Chat {
   private updateMessage(index: number, changes: Partial<ChatMessage>) {
     this.messages.update((list) => list.map((m, i) => (i === index ? { ...m, ...changes } : m)));
   }
+}
+
+// Milliseconds → "12s" under a minute, "1m 05s" after that.
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
 // localStorage = a small key/value store in the browser that survives reloads.

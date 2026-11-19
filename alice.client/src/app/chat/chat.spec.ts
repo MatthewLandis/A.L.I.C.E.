@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
-import { Chat } from './chat';
+import { Chat, formatElapsed } from './chat';
 import { ChatService, parseEvents } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { Approval, ChatRequest, StoredMessage, StreamEvent } from '../interfaces/interfaces';
@@ -258,6 +258,29 @@ describe('Chat', () => {
     fake.streams[0].next({ type: 'delta', text: 'Hi' });                // first words: spinner goes away
     fixture.detectChanges();
     expect(thinking()).toBeNull();
+  });
+
+  it('counts the seconds while waiting, then stops', async () => {
+    vi.useFakeTimers();
+    const chat = create();
+    chat.draft.set('Hello');
+    chat.send();
+    expect(chat.elapsed()).toBe('0s');
+
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(chat.elapsed()).toBe('12s');
+
+    fake.streams[0].next({ type: 'done', conversationId: 7, reply: 'Hi', imageUrl: null });
+    fake.streams[0].complete();
+    expect(chat.elapsed()).toBe(''); // done: timer cleared
+    vi.useRealTimers();
+  });
+
+  it('formats elapsed time like "12s" and "1m 05s"', () => {
+    expect(formatElapsed(0)).toBe('0s');
+    expect(formatElapsed(59_999)).toBe('59s');
+    expect(formatElapsed(65_000)).toBe('1m 05s');
+    expect(formatElapsed(32 * 60_000 + 1_000)).toBe('32m 01s');
   });
 
   it('ignores blank messages', () => {

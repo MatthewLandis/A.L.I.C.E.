@@ -134,6 +134,12 @@ form {
   animation: spin 0.8s linear infinite;
 }
 
+/* "12s": numbers all the same width, so the text doesn't jiggle as the seconds change. */
+.elapsed {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85em;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

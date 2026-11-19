@@ -100,6 +100,7 @@
         <div class="thinking" role="status">
           <span class="spinner" aria-hidden="true"></span>
           {{ msg.work?.length ? 'Working…' : 'Thinking…' }}
+          <span class="elapsed">{{ elapsed() }}</span>
         </div>
         } @else {
         <div class="alice" [innerHTML]="msg.text | markdown"></div>
