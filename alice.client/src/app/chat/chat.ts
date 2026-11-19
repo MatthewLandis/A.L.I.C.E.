@@ -5,16 +5,17 @@ import { RouterLink } from '@angular/router'; // lets the HTML link to the Memor
 import { Subscription, defer, finalize, retry } from 'rxjs';
 import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
+import { CopyButtons, copyText } from './copy-buttons';
 import { applyAgentEvent, groupWork, isAgentEvent, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
-import { Approval, ChatMessage, ConversationInfo, PendingAttachment, StreamEvent, UndoState } from '../interfaces/interfaces';
+import { Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, StreamEvent, UndoState } from '../interfaces/interfaces';
 
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
 const SAVED_CHAT_KEY = 'alice.conversationId';
 
 @Component({
   selector: 'app-chat',
-  imports: [DatePipe, FormsModule, MarkdownPipe, RouterLink], // step 2: hands them to the HTML
+  imports: [DatePipe, FormsModule, MarkdownPipe, RouterLink, CopyButtons], // step 2: hands them to the HTML
   templateUrl: './chat.html',
   styleUrl: './chat.css',
 })
@@ -73,6 +74,16 @@ export class Chat {
     this.pending.set([]);
     this.attachError.set('');
     this.draft.set('');
+    this.streamReply({
+      conversationId: temporary ? null : this.conversationId(),
+      message: text, requestId, temporary, history,
+      attachments: attachments.length > 0 ? attachments : undefined,
+    }, isNewChat);
+  }
+
+  // Adds ALICE's (empty) reply at the end and fills it in as the server streams her answer.
+  // Used by send() and by Edit / Regenerate.
+  private streamReply(request: ChatRequest, isNewChat: boolean) {
     this.sending.set(true);
     this.startTimer();
     this.addMessage('alice', ''); // an empty reply that fills in as her words arrive
@@ -82,11 +93,7 @@ export class Chat {
     // The subscription is kept so Stop can cancel it.
     this.current = defer(() => {
       this.updateMessage(index, { text: '' }); // start the reply over on a retry
-      return this.chat.stream({
-        conversationId: temporary ? null : this.conversationId(),
-        message: text, requestId, temporary, history,
-        attachments: attachments.length > 0 ? attachments : undefined,
-      });
+      return this.chat.stream(request);
     })
       .pipe(
         retry({ count: 1, delay: 1000 }),
@@ -185,6 +192,8 @@ export class Chat {
       this.messages.update((list) => list.map((m, i) => (i === index ? { ...m, text: m.text + event.text } : m)));
     } else if (event.type === 'done') {
       this.updateMessage(index, { text: event.reply, imageUrl: event.imageUrl });
+      // Your message's saved id (needed to edit it later); it's right before ALICE's reply.
+      if (event.userMessageId != null) this.updateMessage(index - 1, { id: event.userMessageId });
       if (event.conversationId !== null) {
         this.conversationId.set(event.conversationId);
         saveChat(event.conversationId);
@@ -220,6 +229,103 @@ export class Chat {
   // For the HTML: Claude's work with back-to-back file changes grouped ("Edited 2 files +21 −1").
   readonly groupWork = groupWork;
   readonly undoDescription = undoDescription;
+
+  // ---- Copy, Edit, Regenerate ----
+
+  readonly editing = signal<number | null>(null); // which of your messages is open for editing
+  readonly editDraft = signal('');
+  readonly copied = signal<number | null>(null);  // which reply just showed "Copied ✓"
+
+  // Copies ALICE's whole reply (as Markdown text, the way she wrote it).
+  copyReply(index: number) {
+    copyText(this.messages()[index].text).then((ok) => {
+      if (!ok) return;
+      this.copied.set(index);
+      setTimeout(() => this.copied.set(null), 1500);
+    });
+  }
+
+  // Edit / Regenerate need your message's saved id (or a temporary chat, which keeps everything in the browser).
+  canAnswerAgain(index: number): boolean {
+    const msg = this.messages()[index];
+    return !this.sending() && msg?.role === 'user' && (this.temporary() || msg.id !== undefined);
+  }
+
+  // How many messages come after this one (they're removed when you send an edit).
+  messagesAfter(index: number): number {
+    return this.messages().length - index - 1;
+  }
+
+  startEdit(index: number) {
+    if (!this.canAnswerAgain(index)) return;
+    this.editing.set(index);
+    this.editDraft.set(this.messages()[index].text);
+  }
+
+  cancelEdit() {
+    this.editing.set(null);
+  }
+
+  // "Save & send": your message gets the new text, and ALICE answers it again.
+  saveEdit() {
+    const index = this.editing();
+    if (index === null) return;
+    const text = this.editDraft().trim();
+    if (!text && !this.messages()[index].attachments?.length) return;
+    if (this.answerAgain(index, text)) this.editing.set(null);
+  }
+
+  // ↻ on ALICE's reply: she answers your message before it again.
+  regenerate(replyIndex: number) {
+    const userIndex = replyIndex - 1;
+    if (this.messages()[userIndex]?.role === 'user') this.answerAgain(userIndex, this.messages()[userIndex].text);
+  }
+
+  // Removes everything after your message (here and on the server) and streams a new answer.
+  // Returns false if it didn't start (e.g. you cancelled the warning).
+  private answerAgain(userIndex: number, text: string): boolean {
+    if (!this.canAnswerAgain(userIndex)) return false;
+    const later = this.messages().slice(userIndex + 1);
+    // Claude's file changes in those replies stay in your files; their Undo buttons would be gone.
+    const unUndone = later.some((m) => m.undo && m.undo.state !== 'done' && m.undo.state !== 'gone');
+    if (unUndone && !this.confirmAction(
+      "A reply you're replacing has Claude's file changes. They stay in your files, and its Undo button will be gone. Continue?")) {
+      return false;
+    }
+
+    const msg = this.messages()[userIndex];
+    const temporary = this.temporary();
+    this.messages.update((list) => [...list.slice(0, userIndex), { ...msg, text }]);
+    // Temporary chats: the browser sends the chat so far, and the files again (they were never saved).
+    const history = temporary ? this.messages().slice(0, userIndex).map(({ role, text }) => ({ role, text })) : undefined;
+    const files = temporary
+      ? (msg.attachments ?? []).filter((a) => a.url.startsWith('data:'))
+          .map(({ name, contentType, url }) => ({ name, contentType, base64: url.slice(url.indexOf(',') + 1) }))
+      : [];
+    this.streamReply({
+      conversationId: temporary ? null : this.conversationId(),
+      message: text,
+      requestId: crypto.randomUUID(),
+      temporary,
+      history,
+      attachments: files.length ? files : undefined,
+      answerAgainFrom: temporary ? undefined : msg.id,
+    }, false);
+    return true;
+  }
+
+  // window.confirm, in one place so tests can answer it.
+  confirmAction(question: string): boolean {
+    return globalThis.confirm?.(question) ?? true;
+  }
+
+  onEditKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') this.cancelEdit();
+    else if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      this.saveEdit();
+    }
+  }
 
   // ---- Undo a Claude task: click Undo → "are you sure?" → Yes, undo ----
 
@@ -265,6 +371,7 @@ export class Chat {
         saveChat(id);
         this.messages.set(stored.map((m) => {
           const message: ChatMessage = {
+            id: m.role === 'user' ? m.id : undefined, // your messages: for Edit / Regenerate
             role: m.role,
             text: m.text,
             imageUrl: m.imageUrl,

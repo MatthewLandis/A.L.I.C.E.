@@ -127,7 +127,7 @@
           <span class="elapsed">{{ elapsed() }}</span>
         </div>
         } @else {
-        <div class="alice" [innerHTML]="msg.text | markdown"></div>
+        <div class="alice" [innerHTML]="msg.text | markdown" copyButtons></div>
         }
         <!-- Undo Claude's file changes from this reply (only once Claude has finished). After undoing,
              the button goes away and a "↩ …undone…" line at the end of the reply says what happened. -->
@@ -156,7 +156,16 @@
         @if (msg.imageUrl) {
         <img [src]="msg.imageUrl" alt="Image created by ALICE" />
         }
-        <small class="time">{{ msg.time | date: 'shortTime' }}</small>
+        <div class="message-actions">
+          <!-- Copy and Regenerate once she has finished (Regenerate only on her newest reply). -->
+          @if (msg.text && !(sending() && $last)) {
+          <button type="button" (click)="copyReply($index)" title="Copy this reply">{{ copied() === $index ? 'Copied ✓' : '⧉ Copy' }}</button>
+          @if ($last && canAnswerAgain($index - 1)) {
+          <button type="button" (click)="regenerate($index)" title="Answer again">↻ Regenerate</button>
+          }
+          }
+          <small class="time">{{ msg.time | date: 'shortTime' }}</small>
+        </div>
       </article>
       } @else {
       <article class="user">
@@ -172,13 +181,33 @@
           }
         </div>
         }
+        @if (editing() === $index) {
+        <!-- Editing your message: Enter (or "Save & send") sends it again, Esc cancels. -->
+        <div class="edit-box">
+          <textarea [value]="editDraft()" (input)="editDraft.set($any($event.target).value)"
+                    (keydown)="onEditKeydown($event)" aria-label="Edit your message"></textarea>
+          @if (messagesAfter($index) > 0) {
+          <small>Sending removes the {{ messagesAfter($index) }} message{{ messagesAfter($index) === 1 ? '' : 's' }} after this one, and ALICE answers again.</small>
+          }
+          <div class="message-actions">
+            <button type="button" (click)="cancelEdit()">Cancel</button>
+            <button type="button" class="primary" (click)="saveEdit()" [disabled]="!editDraft().trim() && !msg.attachments?.length">Save &amp; send</button>
+          </div>
+        </div>
+        } @else {
         @if (msg.text) {
         <p class="bubble">{{ msg.text }}</p>
         }
         @if (msg.imageUrl) {
         <img [src]="msg.imageUrl" alt="Image created by ALICE" />
         }
-        <small class="time">{{ msg.time | date: 'shortTime' }}</small>
+        <div class="message-actions">
+          @if (canAnswerAgain($index)) {
+          <button type="button" (click)="startEdit($index)" title="Edit and send again">✎ Edit</button>
+          }
+          <small class="time">{{ msg.time | date: 'shortTime' }}</small>
+        </div>
+        }
       </article>
       }
       }

@@ -9,7 +9,8 @@ namespace ALICE.Server.Controllers;
 public record ConversationInfo(int Id, string Title, DateTime CreatedAt);
 // AgentLog: Claude's work events for this reply (a JSON list), or null.
 // Attachments: the files you attached to this message (empty list if none).
-public record StoredMessage(string Role, string Text, DateTime CreatedAt, string? ImageUrl, JsonElement? AgentLog,
+// Id: the message's id (used by Edit / Regenerate).
+public record StoredMessage(int Id, string Role, string Text, DateTime CreatedAt, string? ImageUrl, JsonElement? AgentLog,
     List<AttachmentInfo> Attachments);
 public record AttachmentInfo(string Name, string ContentType, string Url);
 
@@ -41,13 +42,14 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
             .OrderBy(m => m.Id)
             .Select(m => new
             {
-                m.Role, m.Text, m.CreatedAt, ImageId = m.Image != null ? (int?)m.Image.Id : null, m.AgentLog,
+                m.Id, m.Role, m.Text, m.CreatedAt, ImageId = m.Image != null ? (int?)m.Image.Id : null, m.AgentLog,
                 // just names and ids, not the file bytes
                 Files = m.Attachments.OrderBy(a => a.Id).Select(a => new { a.Id, a.FileName, a.ContentType }).ToList(),
             })
             .ToListAsync();
 
         return rows.Select(m => new StoredMessage(
+                m.Id,
                 m.Role,
                 m.Text,
                 m.CreatedAt,

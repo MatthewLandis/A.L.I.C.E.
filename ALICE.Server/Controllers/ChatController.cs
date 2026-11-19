@@ -24,7 +24,7 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
         {
             return NotFound(ex.Message);
         }
-        catch (AttachmentRejectedException ex)
+        catch (Exception ex) when (ex is AttachmentRejectedException or AnswerAgainException)
         {
             return BadRequest(ex.Message);
         }
@@ -35,7 +35,8 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
 
     // A message needs some text OR at least one attachment (e.g. just a screenshot).
     private static bool IsEmpty(ChatRequest request) =>
-        string.IsNullOrWhiteSpace(request.Message) && (request.Attachments?.Count ?? 0) == 0;
+        request.AnswerAgainFrom is null // (Edit / Regenerate is checked by AnswerAgain itself)
+        && string.IsNullOrWhiteSpace(request.Message) && (request.Attachments?.Count ?? 0) == 0;
 
     // POST /api/chat/stream → sends ALICE's reply piece by piece as it's written ("server-sent events").
     // The response is a stream of lines like:
@@ -68,13 +69,13 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
                 onDelta: text => Send(new { type = "delta", text }),
                 onEvent: Send,                       // Claude's progress lines and approval cards
                 cancel: HttpContext.RequestAborted); // page closed → stop (including Claude)
-            await Send(new { type = "done", result.ConversationId, result.Reply, result.ImageUrl });
+            await Send(new { type = "done", result.ConversationId, result.Reply, result.ImageUrl, result.UserMessageId });
         }
         catch (ConversationNotFoundException ex)
         {
             await Send(new { type = "error", message = ex.Message });
         }
-        catch (AttachmentRejectedException ex)
+        catch (Exception ex) when (ex is AttachmentRejectedException or AnswerAgainException)
         {
             await Send(new { type = "error", message = ex.Message });   // e.g. "… is too big"
         }

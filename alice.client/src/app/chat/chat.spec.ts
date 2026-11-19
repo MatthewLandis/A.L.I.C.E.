@@ -1,9 +1,11 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { Chat, formatElapsed } from './chat';
 import { ChatService, parseEvents } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
+import { CopyButtons } from './copy-buttons';
 import { Approval, ChatRequest, StoredMessage, StreamEvent, UndoResult } from '../interfaces/interfaces';
 import { undoDescription } from './agent-work';
 
@@ -396,6 +398,87 @@ describe('Chat', () => {
     expect(chat.messages()[0].attachments?.[0].url).toBe('/api/attachments/3');
   });
 
+  // ---- Edit and Regenerate ----
+
+  // A saved chat: you asked, ALICE answered (your message has id 41).
+  function answeredChat() {
+    const chat = create();
+    chat.draft.set('Which rock is best?');
+    chat.send();
+    fake.streams[0].next({ type: 'done', conversationId: 7, reply: 'Granite.', imageUrl: null, userMessageId: 41 });
+    fake.streams[0].complete();
+    return chat;
+  }
+
+  it('remembers your message id when the reply is done', () => {
+    const chat = answeredChat();
+    expect(chat.messages()[0].id).toBe(41);
+    expect(chat.canAnswerAgain(0)).toBe(true);
+  });
+
+  it('Regenerate asks the server to answer your message again', () => {
+    const chat = answeredChat();
+    chat.regenerate(1);
+    expect(fake.requests[1]).toMatchObject({ conversationId: 7, message: 'Which rock is best?', answerAgainFrom: 41 });
+    expect(fake.requests[1].requestId).not.toBe(fake.requests[0].requestId);
+    expect(chat.messages().map((m) => m.text)).toEqual(['Which rock is best?', '']); // old reply gone, new one coming
+  });
+
+  it('Edit sends the new text and removes what came after', () => {
+    const chat = answeredChat();
+    chat.startEdit(0);
+    expect(chat.editDraft()).toBe('Which rock is best?');
+    chat.editDraft.set('Which rock is shiniest?');
+    chat.saveEdit();
+
+    expect(chat.editing()).toBeNull();
+    expect(fake.requests[1]).toMatchObject({ message: 'Which rock is shiniest?', answerAgainFrom: 41 });
+    expect(chat.messages()[0].text).toBe('Which rock is shiniest?');
+    expect(chat.messages().length).toBe(2);
+  });
+
+  it('Esc cancels an edit, and nothing is sent', () => {
+    const chat = answeredChat();
+    chat.startEdit(0);
+    chat.onEditKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(chat.editing()).toBeNull();
+    expect(fake.requests.length).toBe(1);
+  });
+
+  it('warns before replacing a reply whose Claude changes were not undone', () => {
+    const chat = create();
+    chat.draft.set('Make it red');
+    chat.send();
+    fake.streams[0].next({ type: 'undo_available', id: 'u1', files: [{ file: 'chat.css', change: 'edited', canUndo: true }] });
+    fake.streams[0].next({ type: 'done', conversationId: 7, reply: 'Done.', imageUrl: null, userMessageId: 41 });
+    fake.streams[0].complete();
+
+    chat.confirmAction = () => false; // you click Cancel on the warning
+    chat.regenerate(1);
+    expect(fake.requests.length).toBe(1);
+    expect(chat.messages()[1].text).toBe('Done.'); // nothing removed
+  });
+
+  it('temporary chats regenerate from the browser (history, no saved ids)', () => {
+    const chat = create();
+    chat.setTemporary(true);
+    chat.draft.set('Hi');
+    chat.send();
+    fake.streams[0].next({ type: 'done', conversationId: null, reply: 'Hello!', imageUrl: null });
+    fake.streams[0].complete();
+
+    chat.regenerate(1);
+    expect(fake.requests[1]).toMatchObject({ message: 'Hi', temporary: true, history: [] });
+    expect(fake.requests[1].answerAgainFrom).toBeUndefined();
+  });
+
+  it('can neither edit nor regenerate while ALICE is replying', () => {
+    const chat = create();
+    chat.draft.set('Hello');
+    chat.send();
+    expect(chat.canAnswerAgain(0)).toBe(false);
+  });
+
   // ---- Plan first ----
 
   it("shows Claude's plan and sends your suggested changes", () => {
@@ -543,5 +626,40 @@ describe('MarkdownPipe', () => {
 
   it('opens links in a new tab', () => {
     expect(pipe.transform('[site](https://example.com)')).toContain('target="_blank"');
+  });
+
+  it('colors code blocks that name their language', () => {
+    const html = pipe.transform('```ts\nconst x = "hi";\n```');
+    expect(html).toContain('<span class="hljs-keyword">const</span>');
+    expect(html).toContain('<span class="hljs-string">&quot;hi&quot;</span>');
+  });
+
+  it('shows code as text, never as HTML (with or without a language)', () => {
+    expect(pipe.transform('```\n<b>not bold</b>\n```')).toContain('&lt;b&gt;not bold&lt;/b&gt;');
+    expect(pipe.transform('```html\n<script>x</script>\n```')).not.toContain('<script>');
+    expect(pipe.transform('```madeup\n<i>x</i>\n```')).toContain('&lt;i&gt;'); // unknown language: plain
+  });
+});
+
+describe('CopyButtons', () => {
+  it('adds a Copy button to each code block, and copies its code', async () => {
+    @Component({
+      imports: [CopyButtons],
+      template: `<div [innerHTML]="html" copyButtons></div>`,
+    })
+    class Host { html = '<p>Here:</p><pre><code>npm test</code></pre>'; }
+
+    const writes: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => { writes.push(t); } }, configurable: true });
+
+    const fixture = TestBed.createComponent(Host);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const button = fixture.nativeElement.querySelector('.code-block > button.copy-code') as HTMLButtonElement;
+    expect(button.textContent).toBe('Copy');
+
+    button.click();
+    await vi.waitFor(() => expect(button.textContent).toBe('Copied ✓'));
+    expect(writes).toEqual(['npm test']);
   });
 });

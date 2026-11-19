@@ -5,6 +5,7 @@ export interface ChatResponse {
 }
 
 export interface ChatMessage {
+  id?: number;                 // your saved message's id (for Edit / Regenerate); not set on ALICE's replies
   role: 'user' | 'alice';
   text: string;
   time: Date;
@@ -85,12 +86,13 @@ export interface ChatRequest {
   temporary: boolean;  // true = nothing is saved and memory can't change
   history?: { role: 'user' | 'alice'; text: string }[]; // only for temporary chats
   attachments?: { name: string; contentType: string; base64: string }[];
+  answerAgainFrom?: number; // Edit / Regenerate: answer this saved message again (everything after it is removed)
 }
 
 // One event from /api/chat/stream.
 export type StreamEvent =
   | { type: 'delta'; text: string } // the next piece of ALICE's reply
-  | { type: 'done'; conversationId: number | null; reply: string; imageUrl: string | null } // finished
+  | { type: 'done'; conversationId: number | null; reply: string; imageUrl: string | null; userMessageId?: number | null } // finished
   | { type: 'error'; message: string }
   // while Claude works on a task:
   | AgentEvent;
@@ -115,6 +117,7 @@ export interface ConversationInfo {
 
 // A saved message, as the server sends it when reopening a chat.
 export interface StoredMessage {
+  id?: number;
   role: 'user' | 'alice';
   text: string;
   createdAt: string;

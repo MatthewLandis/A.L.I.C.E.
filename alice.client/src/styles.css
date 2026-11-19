@@ -18,6 +18,14 @@
   --blue: #0969da; /* "+N lines added" counts */
   --code-bg: #f7f7f7;
   --title: #1a1a1a; /* the "A.L.I.C.E." name */
+  /* Code colors in ALICE's replies (all readable on --code-bg). */
+  --code-keyword: #cf222e;  /* if, const, return, class */
+  --code-string: #0a3069;   /* "text" */
+  --code-number: #0550ae;   /* 42, true, null */
+  --code-comment: #57606a;  /* // comments */
+  --code-function: #8250df; /* names of functions and classes */
+  --code-type: #953800;     /* built-in types and names: string, Console */
+  --code-tag: #116329;      /* HTML tags, CSS selectors */
 }
 
 * {
@@ -83,4 +91,90 @@ a {
 .alice a {
   color: var(--text);
   text-decoration: underline;
+}
+
+/* ---- Code colors (highlight.js marks each part of the code with one of these classes) ---- */
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-meta .hljs-keyword {
+  color: var(--code-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-meta .hljs-string {
+  color: var(--code-string);
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-variable,
+.hljs-attr,
+.hljs-attribute {
+  color: var(--code-number);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--code-comment);
+  font-style: italic;
+}
+
+.hljs-title,
+.hljs-title.function_,
+.hljs-title.class_ {
+  color: var(--code-function);
+}
+
+.hljs-type,
+.hljs-built_in,
+.hljs-params {
+  color: var(--code-type);
+}
+
+.hljs-tag,
+.hljs-name,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: var(--code-tag);
+}
+
+.hljs-addition {
+  color: var(--green);
+  background: var(--green-bg);
+}
+
+.hljs-deletion {
+  color: var(--red);
+  background: var(--red-bg);
+}
+
+/* ---- Copy button on code blocks (added by copy-buttons.ts) ---- */
+.alice .code-block {
+  position: relative; /* the button sits in its top-right corner */
+}
+
+.alice .copy-code {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 0.75rem;
+  cursor: pointer;
+  opacity: 0;              /* shows when you point at the code (always on touch screens) */
+  transition: opacity 0.15s;
+}
+
+.alice .code-block:hover .copy-code,
+.alice .copy-code:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .alice .copy-code {
+    opacity: 1;
+  }
 }

@@ -20,7 +20,8 @@ public record ChatRequest(
     string? RequestId = null,
     bool Temporary = false,
     List<HistoryItem>? History = null,
-    List<AttachmentUpload>? Attachments = null);
+    List<AttachmentUpload>? Attachments = null,
+    int? AnswerAgainFrom = null);   // Edit / Regenerate: answer this saved message of yours again (Message = its text)
 
 // Thrown when an attachment isn't allowed (wrong type, too big, too many); the message says why.
 public class AttachmentRejectedException(string reason) : Exception(reason);
@@ -29,7 +30,8 @@ public record HistoryItem(string Role, string Text);
 
 // What Angular gets back. ConversationId is null for temporary chats.
 // ImageUrl is null unless ALICE created an image ("/api/images/4", or a data: URL in temporary chats).
-public record ChatResponse(int? ConversationId, string Reply, string? ImageUrl);
+// UserMessageId: the id of your saved message (for Edit / Regenerate); null in temporary chats.
+public record ChatResponse(int? ConversationId, string Reply, string? ImageUrl, int? UserMessageId = null);
 
 public class ConversationNotFoundException(int id) : Exception($"Conversation {id} does not exist.");
 
@@ -117,6 +119,11 @@ public class ChatPipeline(
                     return done;
                 }
                 userMessage = earlier;   // seen before but never answered (it failed): answer it now
+            }
+            else if (request.AnswerAgainFrom is int again)
+            {
+                // Edit / Regenerate: your saved message (with its new text), everything after it removed.
+                userMessage = await AnswerAgain.Prepare(db, conversation, again, request.Message, request.RequestId);
             }
             else
             {
@@ -211,7 +218,7 @@ public class ChatPipeline(
             await EmbedNow(userMessage, aliceMessage);
 
             string? imageUrl = newImage is null ? null : $"/api/images/{newImage.Id}";
-            return new ChatResponse(conversation.Id, reply, imageUrl);
+            return new ChatResponse(conversation.Id, reply, imageUrl, userMessage.Id);
         }
     }
 
@@ -546,7 +553,7 @@ public class ChatPipeline(
             .Select(m => new { m.Text, ImageId = m.Image != null ? (int?)m.Image.Id : null })
             .FirstOrDefaultAsync();
         return reply is null ? null
-            : new ChatResponse(userMessage.ConversationId, reply.Text, reply.ImageId is int i ? $"/api/images/{i}" : null);
+            : new ChatResponse(userMessage.ConversationId, reply.Text, reply.ImageId is int i ? $"/api/images/{i}" : null, userMessage.Id);
     }
 
     // Folds the oldest messages into the summary when the chat gets big (see ContextWindow for the rules).
