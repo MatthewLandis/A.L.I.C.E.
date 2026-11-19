@@ -157,9 +157,9 @@
   </div>
   }
 
-  <!-- Drop files anywhere on the bar, paste a screenshot with Ctrl+V, or click 📎. -->
+  <!-- Drop files anywhere on the bar, paste a screenshot with Ctrl+V, or click +. -->
   <form (ngSubmit)="send()" (dragover)="$event.preventDefault()" (drop)="onDrop($event)">
-    <button type="button" class="attach" (click)="picker.click()" aria-label="Attach files" title="Attach files">📎</button>
+    <button type="button" class="attach" (click)="picker.click()" aria-label="Attach files" title="Attach files">+</button>
     <input #picker type="file" multiple hidden [accept]="acceptedFiles" (change)="onFilesPicked(picker)" />
     <textarea rows="1"
               placeholder="How may I assist you?"

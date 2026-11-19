@@ -252,12 +252,16 @@ summary {
   content: "› ";
 }
 
+/* The "+12 −3" counts next to edited files: bold, blue for added, red for removed.
+   (The diff lines inside use the same class names but have their own rules below.) */
 .added {
-  color: var(--green);
+  color: var(--blue);
+  font-weight: 700;
 }
 
 .removed {
   color: var(--red);
+  font-weight: 700;
 }
 
 summary {
@@ -303,11 +307,13 @@ summary::before {
 .diff .added {
   background: var(--green-bg);
   color: var(--green);
+  font-weight: 400; /* only the counts are bold, not every code line */
 }
 
 .diff .removed {
   background: var(--red-bg);
   color: var(--red);
+  font-weight: 400;
 }
 
 .approval {
@@ -421,11 +427,18 @@ form button:disabled {
 
 /* ---- Attachments ---- */
 
-/* The 📎 button: a plain round button, not the accent-colored Send arrow. */
+/* The + button: a plain round button, not the accent-colored Send arrow. */
 form button.attach {
+  display: flex; /* center the + both ways inside the 36px circle */
+  align-items: center;
+  justify-content: center;
+  /* Fonts draw "+" about 3.5px below the middle of its line at this size, so a 7px
+     bottom padding lifts it by half that (3.5px) to the true center of the circle. */
+  padding: 0 0 7px;
+  line-height: 1; /* the inherited 1.6 pushed the + off-center */
   background: none;
   color: inherit;
-  font-size: 1.1rem; /* show the 📎 itself */
+  font-size: 1.75rem; /* 28px: show the + itself, a bit bigger */
 }
 
 form button.attach::before {
