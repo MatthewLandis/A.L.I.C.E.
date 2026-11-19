@@ -363,6 +363,38 @@ summary::before {
   color: var(--red);
 }
 
+/* ---- Claude's plan (plan-first tasks) ---- */
+.plan .plan-text {
+  flex-basis: 100%;
+  max-height: 420px;
+  overflow: auto;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-size: 0.9rem;
+}
+
+/* Headings inside a plan ("## Plan") stay small: the card already has a title. */
+.plan .plan-text :is(h1, h2, h3, h4) {
+  margin: 4px 0;
+  font-size: 1rem;
+}
+
+.plan textarea {
+  flex-basis: 100%; /* the "suggest changes" box gets its own full-width line */
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.9rem;
+  resize: vertical;
+}
+
+.plan button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* ---- Undo Claude's changes (under the reply) ---- */
 .undo {
   display: flex;

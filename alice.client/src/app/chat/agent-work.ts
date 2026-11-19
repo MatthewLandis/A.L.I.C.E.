@@ -22,10 +22,11 @@ export function applyAgentEvent(msg: ChatMessage, event: AgentEvent): ChatMessag
     case 'checklist':
       return { ...msg, checklist: event.items }; // Claude always sends the whole list
     case 'approval': {
-      const approval: Approval = { id: event.id, title: event.title, detail: event.detail, file: event.file, state: 'waiting' };
+      const approval: Approval = { id: event.id, title: event.title, detail: event.detail, file: event.file, kind: event.kind, state: 'waiting' };
       return { ...msg, work: [...work, { kind: 'approval', approval }] };
     }
     case 'approval_done':
+      if (event.feedback) return withApprovalState(msg, event.id, 'feedback', event.feedback);
       return withApprovalState(msg, event.id, !event.approved ? 'denied' : event.allFile ? 'approved_file' : 'approved');
     case 'undo_available':
       // Sent after every file change, with the whole list so far: the newest one counts.
@@ -36,11 +37,13 @@ export function applyAgentEvent(msg: ChatMessage, event: AgentEvent): ChatMessag
 }
 
 // Changes one card's state (Approve / Deny clicked, or the server reported the answer).
-export function withApprovalState(msg: ChatMessage, id: string, state: Approval['state']): ChatMessage {
+// feedback: what you asked to change on a plan card.
+export function withApprovalState(msg: ChatMessage, id: string, state: Approval['state'], feedback?: string): ChatMessage {
   if (!msg.work?.some((w) => w.kind === 'approval' && w.approval.id === id)) return msg;
   return {
     ...msg,
-    work: msg.work.map((w) => (w.kind === 'approval' && w.approval.id === id ? { kind: 'approval', approval: { ...w.approval, state } } : w)),
+    work: msg.work.map((w) =>
+      w.kind === 'approval' && w.approval.id === id ? { kind: 'approval', approval: { ...w.approval, state, feedback } } : w),
   };
 }
 

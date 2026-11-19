@@ -199,9 +199,12 @@ export class Chat {
   }
 
   // You clicked Approve, "Approve all edits to this file", or Deny on a card.
-  answer(approval: Approval, approve: boolean, allEditsToFile = false) {
-    this.setApprovalState(approval.id, !approve ? 'denied' : allEditsToFile ? 'approved_file' : 'approved'); // update right away
-    this.chat.answerApproval(approval.id, approve, allEditsToFile).subscribe({
+  // feedback: on a plan card, the changes you typed ("Suggest changes"): Claude revises its plan with them.
+  answer(approval: Approval, approve: boolean, allEditsToFile = false, feedback?: string) {
+    const changes = feedback?.trim() || undefined;
+    const state = changes ? 'feedback' : !approve ? 'denied' : allEditsToFile ? 'approved_file' : 'approved';
+    this.setApprovalState(approval.id, state, changes); // update right away
+    this.chat.answerApproval(approval.id, approve, allEditsToFile, changes).subscribe({
       error: (err) => {
         console.log(err); // e.g. it timed out already
         this.setApprovalState(approval.id, 'denied');
@@ -210,8 +213,8 @@ export class Chat {
   }
 
   // Finds the card with this id (in whichever message has it) and changes its state.
-  private setApprovalState(id: string, state: Approval['state']) {
-    this.messages.update((list) => list.map((m) => withApprovalState(m, id, state)));
+  private setApprovalState(id: string, state: Approval['state'], feedback?: string) {
+    this.messages.update((list) => list.map((m) => withApprovalState(m, id, state, feedback)));
   }
 
   // For the HTML: Claude's work with back-to-back file changes grouped ("Edited 2 files +21 −1").

@@ -41,9 +41,17 @@ export const CODING_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'P
 // Our own checklist tool (see server.ts), as Claude sees its name.
 export const CHECKLIST_TOOL = 'mcp__alice__update_checklist';
 export const LOOK_TOOL = 'mcp__alice__look_at_page'; // screenshot of ALICE's own page (see look.ts)
+export const PLAN_TOOL = 'mcp__alice__propose_plan';  // "plan first" tasks: shows you Claude's plan to approve
 
-// Tools that only look around (or update the checklist): allowed without asking.
-export const ALWAYS_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep', CHECKLIST_TOOL, LOOK_TOOL];
+// Tools that only look around (or update the checklist, or show a plan): allowed without asking.
+export const ALWAYS_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep', CHECKLIST_TOOL, LOOK_TOOL, PLAN_TOOL];
+
+// "Plan first": until you approve Claude's plan, it may only look around (the tools above).
+// Everything else (edits, commands, web) is refused with this reason, before any card is shown.
+export function planGateReason(toolName: string, planApproved: boolean): string | null {
+  if (planApproved || ALWAYS_ALLOWED_TOOLS.includes(toolName)) return null;
+  return 'Not yet: this is a plan-first task. Propose your plan with propose_plan and wait until the user approves it.';
+}
 
 // ---------- "+21 −1": how many lines a file change adds and removes ----------
 

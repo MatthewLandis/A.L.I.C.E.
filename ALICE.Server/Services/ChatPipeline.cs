@@ -364,6 +364,8 @@ public class ChatPipeline(
         string task = (json.RootElement.GetProperty("task").GetString() ?? "").Trim();
         // Continue this chat's previous Claude task unless ALICE asked for a fresh start.
         bool newSession = json.RootElement.GetProperty("new_session").GetBoolean();
+        // Plan first: Claude shows a plan to approve before it changes anything (older calls may not send it).
+        bool planFirst = json.RootElement.TryGetProperty("plan_first", out var pf) && pf.GetBoolean();
         string? resume = newSession ? null : currentConversation?.ClaudeSessionId;
         if (task.Length == 0)
             return "No task was given.";
@@ -384,14 +386,29 @@ public class ChatPipeline(
         // 2. Claude works. Its progress lines and approval cards are passed straight to the chat.
         try
         {
-            AgentResult result = await claude.RunTask(task, resume, ShowAndRecord, cancel);
+            // What the user typed on plan cards ("Suggest changes"). ALICE doesn't see the cards, so she's told,
+            // or she'd think the changes Claude made from it were unrequested.
+            var planFeedback = new List<string>();
+            Task ShowAndNotePlanFeedback(JsonElement e)
+            {
+                if (e.GetProperty("type").GetString() == "approval_done"
+                    && e.TryGetProperty("feedback", out var f) && f.ValueKind == JsonValueKind.String)
+                    planFeedback.Add(f.GetString()!);
+                return ShowAndRecord(e);
+            }
+
+            AgentResult result = await claude.RunTask(task, resume, planFirst, ShowAndNotePlanFeedback, cancel);
             claudeCost += result.CostUsd;
             if (currentConversation is not null && result.SessionId is not null)
                 currentConversation.ClaudeSessionId = result.SessionId;   // saved with the reply, for next time
             logger.LogInformation("Claude finished in {Turns} turn(s), about ${Cost:0.00}.", result.Turns, result.CostUsd);
 
             string report = result.Report.Length > 12_000 ? result.Report[..12_000] + "\n…(report cut short)" : result.Report;
+            string plans = planFeedback.Count == 0 ? "" :
+                "While planning, the user asked Claude to change its plan (these changes WERE requested by the user):\n" +
+                string.Join("\n", planFeedback.Select(f => "- " + f)) + "\n";
             return $"Claude finished{(result.IsError ? " with a problem" : "")} after {result.Turns} step(s), costing about ${result.CostUsd:0.00}.\n" +
+                   plans +
                    $"Claude's report (show it to the user, including code exactly as written):\n{report}";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

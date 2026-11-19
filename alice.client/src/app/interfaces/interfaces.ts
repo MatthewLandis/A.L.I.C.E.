@@ -72,7 +72,9 @@ export interface Approval {
   title: string;   // e.g. "Edit alice.client\src\app\chat\chat.ts"
   detail: string;  // e.g. the change: "- old line\n+ new line"
   file?: string | null; // set only for file edits: then "Approve all edits to this file" is offered
-  state: 'waiting' | 'approved' | 'approved_file' | 'denied';
+  kind?: 'plan';        // Claude's plan (plan-first tasks): detail is Markdown, and you can suggest changes
+  state: 'waiting' | 'approved' | 'approved_file' | 'denied' | 'feedback'; // feedback = you asked for plan changes
+  feedback?: string;    // what you asked to change
 }
 
 // What the browser sends to /api/chat/stream.
@@ -99,8 +101,8 @@ export type AgentEvent =
   | { type: 'narration'; text: string }
   | { type: 'checklist'; items: ChecklistItem[] }
   | { type: 'file_change'; file: string; added: number; removed: number; diff: string }
-  | { type: 'approval'; id: string; title: string; detail: string; file?: string | null }
-  | { type: 'approval_done'; id: string; approved: boolean; allFile?: boolean }
+  | { type: 'approval'; id: string; title: string; detail: string; file?: string | null; kind?: 'plan' }
+  | { type: 'approval_done'; id: string; approved: boolean; allFile?: boolean; feedback?: string }
   | { type: 'undo_available'; id: string; files: UndoFile[] } // Claude changed files: Undo is possible
   | { type: 'undone'; id: string };                           // saved after you clicked Undo
 

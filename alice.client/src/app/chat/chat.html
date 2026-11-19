@@ -73,6 +73,29 @@
         </details>
         }
         @case ('approval') {
+        @if (part.approval.kind === 'plan') {
+        <!-- "Plan first": Claude's plan (Markdown). Approve it, type changes you want, or reject it. -->
+        <div class="approval plan">
+          <strong>{{ part.approval.title }}</strong>
+          <div class="plan-text" [innerHTML]="part.approval.detail | markdown"></div>
+          @if (part.approval.state === 'waiting') {
+          <button type="button" class="primary" (click)="answer(part.approval, true)">Approve plan</button>
+          <button type="button" class="deny" (click)="answer(part.approval, false)">Reject</button>
+          <!-- (input)="true" just makes Angular re-check the page while you type, so the button below turns on. -->
+          <textarea #changes rows="2" placeholder="Or suggest changes to the plan…" (input)="true"
+                    (keydown.enter)="$event.preventDefault(); changes.value.trim() && answer(part.approval, false, false, changes.value)"></textarea>
+          <button type="button" (click)="answer(part.approval, false, false, changes.value)" [disabled]="!changes.value.trim()">Suggest changes</button>
+          } @else {
+          <small>
+            @switch (part.approval.state) {
+            @case ('approved') { Plan approved }
+            @case ('feedback') { You asked for changes: “{{ part.approval.feedback }}” }
+            @default { Plan rejected }
+            }
+          </small>
+          }
+        </div>
+        } @else {
         <div class="approval">
           <strong>{{ part.approval.title }}</strong>
           <pre>{{ part.approval.detail }}</pre>
@@ -92,6 +115,7 @@
           </small>
           }
         </div>
+        }
         }
         }
         }

@@ -23,8 +23,8 @@ import { z } from 'zod';
 import { lookAtPage } from './look.ts';
 import { TaskUndo, undoTask } from './undo.ts';
 import {
-  ALWAYS_ALLOWED_TOOLS, CHECKLIST_TOOL, CODING_TOOLS, SDK_DENY_RULES,
-  blockReason, changeStats, countLines, describe, editedFile, isGitPush, pathOf, progressLine,
+  ALWAYS_ALLOWED_TOOLS, CHECKLIST_TOOL, CODING_TOOLS, PLAN_TOOL, SDK_DENY_RULES,
+  blockReason, changeStats, countLines, describe, editedFile, isGitPush, pathOf, planGateReason, progressLine,
 } from './rules.ts';
 
 // ---------- settings (all passed in by ALICE's C# server) ----------
@@ -65,26 +65,37 @@ You were asked by ALICE on behalf of her user. Rules:
   Include the important code exactly as written.
 `;
 
+// Put in front of the task when ALICE asks for a plan first.
+const PLAN_FIRST_NOTE = `PLAN FIRST. Before changing anything, look around (read, search, look_at_page), then call
+propose_plan with a clear plan in Markdown: what you'll change, in which files, and why, and how you'll check it.
+Edits and commands are refused until the user approves the plan. If the user suggests changes, revise the plan and
+propose it again. If the plan is rejected, stop and report that nothing was changed.
+
+The task:
+`;
+
 // ---------- approvals: a card in ALICE's chat ----------
 // 'approve'      = Approve (just this one)
 // 'approve_file' = Approve all edits to THIS file, for the rest of this task
 // 'deny'         = Deny (also: no answer in 10 minutes, or the page was closed)
 type Decision = 'approve' | 'approve_file' | 'deny';
-type Pending = { resolve: (decision: Decision) => void };
+// feedback: what you typed on a plan card ("Suggest changes"), if anything.
+type Answer = { decision: Decision; feedback?: string };
+type Pending = { resolve: (answer: Answer) => void };
 const pending = new Map<string, Pending>();
 
 // Undo ids of tasks that are running right now (they can't be undone until they finish or stop).
 const runningTasks = new Set<string>();
 
-function waitForApproval(id: string, signal: AbortSignal): Promise<Decision> {
+function waitForApproval(id: string, signal: AbortSignal): Promise<Answer> {
   return new Promise((resolve) => {
-    const done = (decision: Decision) => {
+    const done = (answer: Answer) => {
       clearTimeout(timer);
       pending.delete(id);
-      resolve(decision);
+      resolve(answer);
     };
-    const timer = setTimeout(() => done('deny'), APPROVAL_TIMEOUT_MS);
-    signal.addEventListener('abort', () => done('deny'), { once: true });
+    const timer = setTimeout(() => done({ decision: 'deny' }), APPROVAL_TIMEOUT_MS);
+    signal.addEventListener('abort', () => done({ decision: 'deny' }), { once: true });
     pending.set(id, { resolve: done });
   });
 }
@@ -103,14 +114,17 @@ type Send = (event: Record<string, unknown>) => void;
 
 // resume: an earlier session to continue (or undefined for a fresh start).
 // state.started becomes true once Claude has actually begun (used to decide whether a retry is safe).
+// planFirst: Claude may only look around until you approve its plan (see propose_plan below).
 async function runTask(task: string, send: Send, abort: AbortController, resume: string | undefined,
-  state: { started: boolean }): Promise<void> {
+  state: { started: boolean }, planFirst: boolean): Promise<void> {
+  let planApproved = !planFirst;
+
   // 1. Hard safety check before EVERY tool call (runs even for allowed tools).
   const safetyHook: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
     const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
     const branch = isGitPush(String(toolInput['command'] ?? '')) ? git('rev-parse --abbrev-ref HEAD') : undefined;
-    const reason = blockReason(input.tool_name, toolInput, WORKSPACE, branch);
+    const reason = planGateReason(input.tool_name, planApproved) ?? blockReason(input.tool_name, toolInput, WORKSPACE, branch);
     if (reason === null) return {};
     send({ type: 'progress', text: reason });
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
@@ -140,7 +154,7 @@ async function runTask(task: string, send: Send, abort: AbortController, resume:
     const id = randomUUID();
     // "file" tells the chat to offer the third button — only for file edits.
     send({ type: 'approval', id, title, detail, file: file === null ? null : path.relative(WORKSPACE, file) });
-    const decision = await waitForApproval(id, signal);
+    const { decision } = await waitForApproval(id, signal);
     if (decision === 'approve_file' && file !== null)
       approvedFiles.add(file);
     send({ type: 'approval_done', id, approved: decision !== 'deny', allFile: decision === 'approve_file' });
@@ -168,6 +182,33 @@ async function runTask(task: string, send: Send, abort: AbortController, resume:
         async ({ items }) => {
           send({ type: 'checklist', items });
           return { content: [{ type: 'text', text: 'Checklist updated.' }] };
+        },
+      ),
+      // "Plan first": Claude shows its plan on a card; you approve it, suggest changes, or reject it.
+      tool(
+        'propose_plan',
+        'Show the user your plan for this task and wait for their answer. Use it in plan-first tasks before changing ' +
+          'anything. Write the plan in Markdown: what you will change, in which files, and why; and how you will check it.',
+        { plan: z.string().describe('The plan, in Markdown') },
+        async ({ plan }) => {
+          if (planApproved)
+            return { content: [{ type: 'text', text: 'Your plan is already approved (or this task needs none). Go ahead.' }] };
+          const id = randomUUID();
+          send({ type: 'approval', id, title: "Claude's plan", detail: plan, file: null, kind: 'plan' });
+          const { decision, feedback } = await waitForApproval(id, abort.signal);
+          send({ type: 'approval_done', id, approved: decision !== 'deny', feedback });
+          if (decision !== 'deny') {
+            planApproved = true;
+            return { content: [{ type: 'text', text: 'The user approved the plan. Carry it out now (each edit and command is still approved separately).' }] };
+          }
+          return {
+            content: [{
+              type: 'text',
+              text: feedback
+                ? `The user wants changes to the plan:\n${feedback}\nRevise the plan and call propose_plan again. Don't change anything yet.`
+                : "The user rejected the plan. Don't change anything; stop and briefly report that nothing was changed.",
+            }],
+          };
         },
       ),
       // Claude's eyes: a screenshot of ALICE's running app (see look.ts). Only looks, never clicks.
@@ -229,7 +270,7 @@ async function runTask(task: string, send: Send, abort: AbortController, resume:
   };
 
   const run = query({
-    prompt: task,
+    prompt: planFirst ? PLAN_FIRST_NOTE + task : task,
     options: {
       model: MODEL,
       cwd: WORKSPACE,
@@ -272,7 +313,7 @@ async function runTask(task: string, send: Send, abort: AbortController, resume:
               pendingText = '';
             }
             // Show what Claude is doing ("Read chat.ts", "Running: npm test"); the checklist shows itself.
-            if (block.name !== CHECKLIST_TOOL)
+            if (block.name !== CHECKLIST_TOOL && block.name !== PLAN_TOOL) // the plan shows itself as a card
               send({ type: 'progress', text: progressLine(block.name, (block.input ?? {}) as Record<string, unknown>, WORKSPACE) });
           }
         }
@@ -323,7 +364,11 @@ const server = http.createServer(async (req, res) => {
     const body = await readJson(req);
     const entry = pending.get(approvalMatch[1]);
     if (!entry) { res.writeHead(404).end(); return; }
-    entry.resolve(body.approve !== true ? 'deny' : body.allEditsToFile === true ? 'approve_file' : 'approve');
+    const feedback = typeof body.feedback === 'string' ? body.feedback.trim().slice(0, 4000) : '';
+    entry.resolve({
+      decision: body.approve !== true ? 'deny' : body.allEditsToFile === true ? 'approve_file' : 'approve',
+      feedback: feedback || undefined,
+    });
     res.writeHead(204).end();
     return;
   }
@@ -352,6 +397,7 @@ const server = http.createServer(async (req, res) => {
     const abort = new AbortController();
     res.on('close', () => abort.abort()); // ALICE disconnected (e.g. page closed): stop Claude
 
+    const planFirst = body.planFirst === true;
     const resume = typeof body.resume === 'string' && /^[0-9a-f-]{36}$/i.test(body.resume) ? body.resume : undefined;
     const state = { started: false };
     try {
@@ -359,13 +405,13 @@ const server = http.createServer(async (req, res) => {
         ? `Claude (${MODEL}) is continuing its previous session in this chat.`
         : `Claude (${MODEL}) started on the ALICE folder.` });
       try {
-        await runTask(task, send, abort, resume, state);
+        await runTask(task, send, abort, resume, state, planFirst);
       } catch (err) {
         // The old session couldn't be loaded (e.g. its files were deleted). Start fresh — but only if
         // nothing has happened yet, so no step is ever done twice.
         if (!resume || state.started || abort.signal.aborted) throw err;
         send({ type: 'progress', text: "Couldn't continue the previous session, so Claude is starting fresh." });
-        await runTask(task, send, abort, undefined, state);
+        await runTask(task, send, abort, undefined, state, planFirst);
       }
     } catch (err) {
       send({ type: 'error', message: err instanceof Error ? err.message : String(err) });

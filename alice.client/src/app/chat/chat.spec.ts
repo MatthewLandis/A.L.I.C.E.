@@ -25,9 +25,9 @@ class FakeChatService {
     this.streams.push(s);
     return s;
   }
-  answers: { id: string; approve: boolean; allEditsToFile: boolean }[] = [];
-  answerApproval(id: string, approve: boolean, allEditsToFile = false) {
-    this.answers.push({ id, approve, allEditsToFile });
+  answers: { id: string; approve: boolean; allEditsToFile: boolean; feedback?: string }[] = [];
+  answerApproval(id: string, approve: boolean, allEditsToFile = false, feedback?: string) {
+    this.answers.push({ id, approve, allEditsToFile, feedback });
     return of(undefined);
   }
   undos: string[] = [];
@@ -394,6 +394,46 @@ describe('Chat', () => {
     }];
     const chat = create();
     expect(chat.messages()[0].attachments?.[0].url).toBe('/api/attachments/3');
+  });
+
+  // ---- Plan first ----
+
+  it("shows Claude's plan and sends your suggested changes", () => {
+    const fixture = TestBed.createComponent(Chat);
+    const chat = fixture.componentInstance;
+    chat.draft.set('Redesign the Memory page');
+    chat.send();
+    fake.streams[0].next({ type: 'approval', id: 'p1', title: "Claude's plan", detail: '1. **Stack** the buttons', file: null, kind: 'plan' });
+    fixture.detectChanges();
+
+    const card = fixture.nativeElement.querySelector('.approval.plan') as HTMLElement;
+    expect(card.querySelector('.plan-text strong')?.textContent).toBe('Stack'); // the plan is shown as Markdown
+    expect(card.textContent).toContain('Approve plan');
+    expect(card.textContent).not.toContain('Approve all edits'); // that's only for file edits
+
+    chat.answer(cards(chat)[0], false, false, '  Keep the Delete button red  ');
+    expect(fake.answers).toEqual([{ id: 'p1', approve: false, allEditsToFile: false, feedback: 'Keep the Delete button red' }]);
+    expect(cards(chat)[0]).toMatchObject({ state: 'feedback', feedback: 'Keep the Delete button red' });
+
+    // Claude revises and proposes again; this time you approve.
+    fake.streams[0].next({ type: 'approval_done', id: 'p1', approved: false, feedback: 'Keep the Delete button red' });
+    fake.streams[0].next({ type: 'approval', id: 'p2', title: "Claude's plan", detail: '1. Stack, keep red', file: null, kind: 'plan' });
+    chat.answer(cards(chat)[1], true);
+    expect(fake.answers[1]).toMatchObject({ id: 'p2', approve: true });
+    expect(cards(chat)[1].state).toBe('approved');
+  });
+
+  it('a reopened chat shows what you asked to change on a plan', () => {
+    localStorage.setItem('alice.conversationId', '12');
+    fake.storedMessages = [{
+      role: 'alice', text: 'Done.', createdAt: '2026-11-19T10:00:00Z', imageUrl: null,
+      agentLog: [
+        { type: 'approval', id: 'p1', title: "Claude's plan", detail: 'Plan', file: null, kind: 'plan' },
+        { type: 'approval_done', id: 'p1', approved: false, feedback: 'Smaller, please' },
+      ],
+    }];
+    const plan = (create().messages()[0].work ?? [])[0];
+    expect(plan.kind === 'approval' && plan.approval).toMatchObject({ kind: 'plan', state: 'feedback', feedback: 'Smaller, please' });
   });
 
   // ---- Undo a Claude task ----

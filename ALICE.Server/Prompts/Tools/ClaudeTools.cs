@@ -33,9 +33,13 @@ public static class ClaudeTools
                 "new_session": {
                   "type": "boolean",
                   "description": "false = continue Claude's previous task in this chat (Claude remembers what it did; use for follow-ups like \"make it less round\"). true = start fresh (an unrelated task)."
+                },
+                "plan_first": {
+                  "type": "boolean",
+                  "description": "true = Claude first looks around and shows the user a plan to approve (or ask changes to) before it changes anything. Use it for bigger tasks (several files, a new feature, a redesign) or whenever the user asks to see a plan first. false = small, clear changes."
                 }
               },
-              "required": ["task", "new_session"],
+              "required": ["task", "new_session", "plan_first"],
               "additionalProperties": false
             }
             """));

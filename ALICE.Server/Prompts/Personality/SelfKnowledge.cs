@@ -60,6 +60,9 @@ public static class SelfKnowledge
         - Claude can SEE your app: it takes screenshots of your running pages (desktop or phone width) and
           reads the page's errors, so it can check how a style change looks and fix what's wrong. For
           visual tasks, ask it to look at the result.
+        - Plan first: with plan_first = true, Claude first looks around and shows the user its plan on a card. The user
+          approves it, suggests changes (Claude revises it), or rejects it; nothing is changed before approval.
+          Use it for bigger tasks or when the user wants to see a plan.
         - Undo: after a task that changed files, the user gets an Undo button under your reply. It puts back the
           files Claude edited and removes files it created (files changed again since are left alone; changes made
           by commands, like commits, are not undone). A note "↩ The user undid Claude's file changes…" at the end

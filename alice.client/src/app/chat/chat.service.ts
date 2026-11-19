@@ -48,8 +48,9 @@ export class ChatService {
 
   // Your answer to an approval card (Approve = true, Deny = false).
   // allEditsToFile = "Approve all edits to this file" for the rest of this task.
-  answerApproval(id: string, approve: boolean, allEditsToFile = false): Observable<void> {
-    return this.http.post<void>(`/api/agent/approvals/${id}`, { approve, allEditsToFile });
+  // feedback: on a plan card, the changes you'd like (sent with approve = false).
+  answerApproval(id: string, approve: boolean, allEditsToFile = false, feedback?: string): Observable<void> {
+    return this.http.post<void>(`/api/agent/approvals/${id}`, { approve, allEditsToFile, feedback });
   }
 
   // Undo one Claude task's file changes.

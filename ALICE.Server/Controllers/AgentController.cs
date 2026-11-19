@@ -6,7 +6,8 @@ using ALICE.Server.Services;
 namespace ALICE.Server.Controllers;
 
 // AllEditsToFile = "Approve all edits to this file" (only for Claude's file-edit cards, this task only).
-public record ApprovalAnswer(bool Approve, bool AllEditsToFile = false);
+// Feedback = what you typed on a plan card ("Suggest changes"); Claude revises its plan with it.
+public record ApprovalAnswer(bool Approve, bool AllEditsToFile = false, string? Feedback = null);
 
 // Your answers to approval cards, and whether Claude's worker is running.
 [ApiController]
@@ -19,7 +20,7 @@ public class AgentController(ApprovalBroker approvals, ClaudeAgentClient claude)
     public async Task<IActionResult> Answer(Guid id, ApprovalAnswer answer)
     {
         string key = id.ToString();
-        if (approvals.TryAnswer(key, answer.Approve) || await claude.Answer(key, answer.Approve, answer.AllEditsToFile))
+        if (approvals.TryAnswer(key, answer.Approve) || await claude.Answer(key, answer.Approve, answer.AllEditsToFile, answer.Feedback))
             return NoContent();
         return NotFound("That approval isn't waiting anymore (it was answered, timed out, or the task stopped).");
     }

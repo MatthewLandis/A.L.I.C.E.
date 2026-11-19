@@ -105,9 +105,9 @@ public class ClaudeAgentClient(AgentSettings settings, IHttpClientFactory httpFa
 
     // Runs one task. Every event from the worker (progress, approval, approval_done) is passed to onEvent;
     // the final "done" event becomes the returned result. resume = an earlier task's session to continue.
-    public async Task<AgentResult> RunTask(string task, string? resume, Func<JsonElement, Task> onEvent, CancellationToken cancel)
+    public async Task<AgentResult> RunTask(string task, string? resume, bool planFirst, Func<JsonElement, Task> onEvent, CancellationToken cancel)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/tasks") { Content = JsonContent.Create(new { task, resume }) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/tasks") { Content = JsonContent.Create(new { task, resume, planFirst }) };
         using HttpResponseMessage response = await Http().SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
         response.EnsureSuccessStatusCode();
 
@@ -137,11 +137,11 @@ public class ClaudeAgentClient(AgentSettings settings, IHttpClientFactory httpFa
     }
 
     // Your answer to one of Claude's approval cards. False if the worker doesn't know that card.
-    public async Task<bool> Answer(string approvalId, bool approve, bool allEditsToFile = false)
+    public async Task<bool> Answer(string approvalId, bool approve, bool allEditsToFile = false, string? feedback = null)
     {
         try
         {
-            using HttpResponseMessage response = await Http().PostAsJsonAsync($"/approvals/{approvalId}", new { approve, allEditsToFile });
+            using HttpResponseMessage response = await Http().PostAsJsonAsync($"/approvals/{approvalId}", new { approve, allEditsToFile, feedback });
             return response.IsSuccessStatusCode;
         }
         catch (HttpRequestException)
