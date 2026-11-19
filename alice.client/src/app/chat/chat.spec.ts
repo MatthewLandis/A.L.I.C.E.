@@ -283,6 +283,34 @@ describe('Chat', () => {
     expect(formatElapsed(32 * 60_000 + 1_000)).toBe('32m 01s');
   });
 
+  it('Stop cancels the reply, keeps what was written, and closes waiting cards', () => {
+    const chat = create();
+    chat.draft.set('Write a long story');
+    chat.send();
+    fake.streams[0].next({ type: 'delta', text: 'Once upon a time' });
+    fake.streams[0].next({ type: 'approval', id: 'a1', title: 'Edit chat.css', detail: '+ x', file: 'chat.css' });
+
+    chat.stop();
+
+    expect(fake.streams[0].observed).toBe(false);   // unsubscribed = connection closed = server stops
+    expect(chat.sending()).toBe(false);
+    expect(chat.elapsed()).toBe('');
+    expect(chat.messages()[1].text).toBe('Once upon a time\n\n*(stopped)*');
+    expect(cards(chat)[0].state).toBe('denied');
+  });
+
+  it('Esc stops too, and Stop does nothing when idle', () => {
+    const chat = create();
+    chat.stop(); // nothing running: no change
+    expect(chat.messages()).toEqual([]);
+
+    chat.draft.set('Hello');
+    chat.send();
+    chat.onKeydown(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(chat.sending()).toBe(false);
+    expect(chat.messages()[1].text).toBe('*(stopped)*');
+  });
+
   it('ignores blank messages', () => {
     const chat = create();
     chat.draft.set('   ');

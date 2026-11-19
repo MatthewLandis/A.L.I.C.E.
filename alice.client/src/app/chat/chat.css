@@ -408,6 +408,12 @@ form button::before {
   font-weight: 700;
 }
 
+/* While replying, the same round button shows a square: Stop. */
+form button.stop::before {
+  content: "■";
+  font-size: 0.9rem;
+}
+
 form button:disabled {
   opacity: 0.4;
   cursor: default;

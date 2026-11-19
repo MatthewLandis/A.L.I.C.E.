@@ -2,7 +2,7 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common'; // step 1: bring DatePipe into this file
 import { FormsModule } from '@angular/forms'; // gives <form> the (ngSubmit) event, which stops the page reload
 import { RouterLink } from '@angular/router'; // lets the HTML link to the Memory page
-import { defer, finalize, retry } from 'rxjs';
+import { Subscription, defer, finalize, retry } from 'rxjs';
 import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { applyAgentEvent, groupWork, isAgentEvent, withApprovalState } from './agent-work';
@@ -31,6 +31,7 @@ export class Chat {
   private readonly startedAt = signal<number | null>(null); // when you pressed Send (null = not waiting)
   private readonly now = signal(Date.now());                // updated every second while waiting
   private ticker?: ReturnType<typeof setInterval>;
+  private current?: Subscription; // the reply in progress (Stop cancels it)
   // computed(...) recalculates by itself whenever startedAt or now changes, so the text updates every second.
   readonly elapsed = computed(() => {
     const start = this.startedAt();
@@ -65,7 +66,8 @@ export class Chat {
     const index = this.messages().length - 1;
 
     // defer(...) builds the request fresh each time it's (re)tried; retry once after 1 second.
-    defer(() => {
+    // The subscription is kept so Stop can cancel it.
+    this.current = defer(() => {
       this.updateMessage(index, { text: '' }); // start the reply over on a retry
       return this.chat.stream({ conversationId: temporary ? null : this.conversationId(), message: text, requestId, temporary, history });
     })
@@ -97,9 +99,23 @@ export class Chat {
     this.startedAt.set(null);
   }
 
+  // Stop button (or Esc): cancel the reply that's in progress.
+  // Unsubscribing closes the connection; the server notices and stops OpenAI and any Claude task.
+  // Whatever ALICE had written stays, marked "(stopped)".
+  stop() {
+    if (!this.sending()) return;
+    this.current?.unsubscribe(); // also runs finalize(): sending → false, timer stops
+    const index = this.messages().length - 1;
+    this.messages.update((list) => list.map((m, i) => (i === index ? stoppedMessage(m) : m)));
+  }
+
   // Keys pressed in the message box. Enter sends; Shift+Enter is left alone, so the box adds a new line.
-  // isComposing = still typing a character with an IME (e.g. Japanese); Enter there picks the character.
+  // Esc stops a reply in progress. isComposing = still typing a character with an IME (e.g. Japanese).
   onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && this.sending()) {
+      this.stop();
+      return;
+    }
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault(); // stop the box from adding a new line
     this.send();
@@ -196,6 +212,18 @@ export class Chat {
   private updateMessage(index: number, changes: Partial<ChatMessage>) {
     this.messages.update((list) => list.map((m, i) => (i === index ? { ...m, ...changes } : m)));
   }
+}
+
+// A reply you stopped: keep what was written, add "(stopped)", and close any approval card still waiting
+// (the task it belonged to is gone).
+export function stoppedMessage(msg: ChatMessage): ChatMessage {
+  return {
+    ...msg,
+    text: msg.text ? `${msg.text}\n\n*(stopped)*` : '*(stopped)*',
+    work: msg.work?.map((w) => (w.kind === 'approval' && w.approval.state === 'waiting'
+      ? { kind: 'approval', approval: { ...w.approval, state: 'denied' } }
+      : w)),
+  };
 }
 
 // Milliseconds → "12s" under a minute, "1m 05s" after that.

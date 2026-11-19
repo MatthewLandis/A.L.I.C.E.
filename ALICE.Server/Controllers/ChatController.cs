@@ -61,6 +61,10 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
         {
             await Send(new { type = "error", message = ex.Message });
         }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            // Stopped before ALICE's work could be saved (e.g. right at the start): nothing to report.
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Streaming chat failed.");
@@ -69,10 +73,20 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
     }
 
     // Writes one event and pushes it to the browser right away (FlushAsync = don't wait to batch it up).
+    // After you press Stop the browser is gone: then there's no one to write to, so it quietly skips.
     private async Task Send(object payload)
     {
-        await Response.WriteAsync("data: " + JsonSerializer.Serialize(payload, JsonOptions) + "\n\n");
-        await Response.Body.FlushAsync();
+        if (HttpContext.RequestAborted.IsCancellationRequested)
+            return;
+        try
+        {
+            await Response.WriteAsync("data: " + JsonSerializer.Serialize(payload, JsonOptions) + "\n\n");
+            await Response.Body.FlushAsync();
+        }
+        catch (Exception) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            // the browser disconnected while we were writing (Stop): nothing to do
+        }
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);

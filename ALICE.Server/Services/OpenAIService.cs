@@ -35,22 +35,24 @@ public class OpenAIService(ResponsesClient client, IConfiguration config, ILogge
     public int OutputTokens { get; private set; }
     public int ReasoningTokens { get; private set; }
 
-    public async Task<ResponseResult> RespondAsync(CreateResponseOptions options)
+    // cancel: stops the request midway (e.g. you pressed Stop), so no more tokens are spent.
+    public async Task<ResponseResult> RespondAsync(CreateResponseOptions options, CancellationToken cancel = default)
     {
         Prepare(options);
         options.StreamingEnabled = false;
-        ResponseResult response = await client.CreateResponseAsync(options);
+        ResponseResult response = await client.CreateResponseAsync(options, cancel);
         Track(response);
         return response;
     }
 
     // Same as RespondAsync, but hands each piece of text to onDelta the moment it arrives
     // (that's what makes ALICE's reply appear word by word in the browser).
-    public async Task<ResponseResult> RespondStreamingAsync(CreateResponseOptions options, Func<string, Task> onDelta)
+    public async Task<ResponseResult> RespondStreamingAsync(CreateResponseOptions options, Func<string, Task> onDelta,
+        CancellationToken cancel = default)
     {
         Prepare(options);
         options.StreamingEnabled = true;   // the SDK requires this flag for streaming calls
-        await foreach (StreamingResponseUpdate update in await client.CreateResponseStreamingAsync(options))
+        await foreach (StreamingResponseUpdate update in await client.CreateResponseStreamingAsync(options, cancel))
         {
             switch (update)
             {

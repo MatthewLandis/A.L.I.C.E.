@@ -61,6 +61,8 @@ public class ChatPipeline(
     // Set by Handle: where live events go, and the "user left" signal (stops Claude too).
     private Func<object, Task>? onEvent;
     private Conversation? currentConversation;   // the chat being answered (null in temporary chats)
+    private readonly System.Text.StringBuilder streamedText = new();   // ALICE's words so far (for Stop)
+    private bool stopped;                        // true after you pressed Stop
     private CancellationToken cancel;
     private decimal claudeCost;   // what Claude tasks cost during this message (from the Agent SDK's estimate)
     private readonly List<JsonElement> agentLog = [];   // everything Claude showed, saved on the reply
@@ -154,10 +156,11 @@ public class ChatPipeline(
             }
 
             // 5. Ask OpenAI. Tools run along the way.
-            string reply = await AskAlice(Instructions, input, memoryTools: true, onDelta);
+            string reply = await AskAliceOrStopped(Instructions, input, memoryTools: true, onDelta);
 
             // 6. If she saved or changed facts that overlap others, tidy them (carefully).
-            await memory.RunCleanupIfNeeded();
+            if (!stopped)
+                await memory.RunCleanupIfNeeded();   // (skipped after Stop: no more AI calls)
 
             // 7. Save memory notes, then her reply with its image, token usage and cost.
             decimal? cost = ai.EstimateCost(webSearches, newImage is null ? 0 : 1);
@@ -208,7 +211,7 @@ public class ChatPipeline(
         }
         input.Add(ResponseItem.CreateUserMessageItem(request.Message));
 
-        string reply = await AskAlice(Instructions + "\n\n" + TemporaryNote, input, memoryTools: false, onDelta);
+        string reply = await AskAliceOrStopped(Instructions + "\n\n" + TemporaryNote, input, memoryTools: false, onDelta);
         ai.LogUsage(ai.EstimateCost(webSearches, newImage is null ? 0 : 1));
 
         // The image isn't stored, so it's sent back inside the URL itself (a "data:" URL).
@@ -255,8 +258,12 @@ public class ChatPipeline(
         for (int round = 0; round < 6; round++)
         {
             ResponseResult response = onDelta is null
-                ? await ai.RespondAsync(options)
-                : await ai.RespondStreamingAsync(options, onDelta);
+                ? await ai.RespondAsync(options, cancel)
+                : await ai.RespondStreamingAsync(options, text =>
+                {
+                    streamedText.Append(text);   // kept in case you press Stop
+                    return onDelta(text);
+                }, cancel);
 
             // The first call's input size = how big the conversation really is (used for folding next time).
             contextTokens ??= response.Usage?.InputTokenCount;
@@ -374,6 +381,26 @@ public class ChatPipeline(
     }
 
     // Sends a Claude event to the chat right now, and keeps it to save with the reply.
+    // Asks ALICE; if you press Stop (the browser closes the connection), everything in progress is
+    // cancelled — OpenAI's request and any Claude task — and the reply becomes what was written so far.
+    private async Task<string> AskAliceOrStopped(string instructions, List<ResponseItem> input, bool memoryTools,
+        Func<string, Task>? onDelta)
+    {
+        try
+        {
+            return await AskAlice(instructions, input, memoryTools, onDelta);
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            stopped = true;
+            logger.LogInformation("Stopped by the user.");
+            string partial = streamedText.ToString().TrimEnd();
+            return partial.Length == 0 ? StoppedMark : partial + "\n\n" + StoppedMark;
+        }
+    }
+
+    private const string StoppedMark = "*(stopped)*";
+
     private Task ShowAndRecord(JsonElement e)
     {
         agentLog.Add(e);

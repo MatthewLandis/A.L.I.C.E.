@@ -130,6 +130,11 @@
               [value]="draft()"
               (input)="draft.set($any($event.target).value)"
               (keydown)="onKeydown($event)"></textarea>
-    <button type="submit" [disabled]="sending() || !draft().trim()" aria-label="Send">Send</button>
+    <!-- While ALICE is replying, Send becomes Stop (Esc does the same). -->
+    @if (sending()) {
+    <button type="button" class="stop" (click)="stop()" aria-label="Stop" title="Stop (Esc)">Stop</button>
+    } @else {
+    <button type="submit" [disabled]="!draft().trim()" aria-label="Send">Send</button>
+    }
   </form>
 </section>
