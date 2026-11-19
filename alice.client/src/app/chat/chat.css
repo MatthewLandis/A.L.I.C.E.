@@ -116,6 +116,43 @@ form {
   margin-bottom: auto; /* short chats sit at the top */
 }
 
+/* ---- "Thinking…" spinner while ALICE's reply hasn't started yet ---- */
+.thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-faded);
+}
+
+/* A ring with one colored side, turned around and around by the "spin" animation. */
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border);
+  border-top-color: var(--title);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* People who turn off motion in their system settings get a gentle pulse instead of spinning. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
 /* ---- Welcome title on an empty chat ---- */
 .column.empty {
   margin-block: auto; /* empty chat: center the column vertically instead of sitting at the top */

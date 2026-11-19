@@ -95,7 +95,15 @@
         }
         }
         }
-        <div class="alice" [innerHTML]="(msg.text || '…') | markdown"></div>
+        @if (!msg.text && sending() && $last) {
+        <!-- Waiting for ALICE's first words: a spinner instead of an empty reply. -->
+        <div class="thinking" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          {{ msg.work?.length ? 'Working…' : 'Thinking…' }}
+        </div>
+        } @else {
+        <div class="alice" [innerHTML]="msg.text | markdown"></div>
+        }
         @if (msg.imageUrl) {
         <img [src]="msg.imageUrl" alt="Image created by ALICE" />
         }

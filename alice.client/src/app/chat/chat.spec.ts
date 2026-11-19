@@ -241,6 +241,25 @@ describe('Chat', () => {
     expect(fake.requests[0].message).toBe('line one');
   });
 
+  it('shows a spinner until the first words arrive', () => {
+    const fixture = TestBed.createComponent(Chat);
+    const chat = fixture.componentInstance;
+    const thinking = () => fixture.nativeElement.querySelector('.thinking') as HTMLElement | null;
+
+    chat.draft.set('Hello');
+    chat.send();
+    fixture.detectChanges();
+    expect(thinking()?.textContent).toContain('Thinking…');
+
+    fake.streams[0].next({ type: 'progress', text: 'Read chat.css' }); // Claude started working
+    fixture.detectChanges();
+    expect(thinking()?.textContent).toContain('Working…');
+
+    fake.streams[0].next({ type: 'delta', text: 'Hi' });                // first words: spinner goes away
+    fixture.detectChanges();
+    expect(thinking()).toBeNull();
+  });
+
   it('ignores blank messages', () => {
     const chat = create();
     chat.draft.set('   ');
