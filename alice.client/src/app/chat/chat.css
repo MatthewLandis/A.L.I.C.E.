@@ -363,6 +363,45 @@ summary::before {
   color: var(--red);
 }
 
+/* ---- Undo Claude's changes (under the reply) ---- */
+.undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.undo p {
+  flex-basis: 100%; /* the "are you sure?" text on its own line, buttons below */
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.undo button {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.undo button:hover {
+  background: var(--surface-strong);
+}
+
+.undo .primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.undo .undo-error {
+  color: var(--red);
+}
+
 /* ---- Input bar ---- */
 form {
   display: flex;

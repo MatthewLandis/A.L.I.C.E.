@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { ChatRequest, ChatResponse, ConversationInfo, StoredMessage, StreamEvent } from '../interfaces/interfaces';
+import { ChatRequest, ChatResponse, ConversationInfo, StoredMessage, StreamEvent, UndoResult } from '../interfaces/interfaces';
 
 @Injectable({ providedIn: 'root' })
 export class ChatService {
@@ -50,6 +50,11 @@ export class ChatService {
   // allEditsToFile = "Approve all edits to this file" for the rest of this task.
   answerApproval(id: string, approve: boolean, allEditsToFile = false): Observable<void> {
     return this.http.post<void>(`/api/agent/approvals/${id}`, { approve, allEditsToFile });
+  }
+
+  // Undo one Claude task's file changes.
+  undo(id: string): Observable<UndoResult> {
+    return this.http.post<UndoResult>(`/api/agent/undo/${id}`, null);
   }
 
   // The newest past chats, for the "past chats" list.

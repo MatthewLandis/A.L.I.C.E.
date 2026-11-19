@@ -60,6 +60,10 @@ public static class SelfKnowledge
         - Claude can SEE your app: it takes screenshots of your running pages (desktop or phone width) and
           reads the page's errors, so it can check how a style change looks and fix what's wrong. For
           visual tasks, ask it to look at the result.
+        - Undo: after a task that changed files, the user gets an Undo button under your reply. It puts back the
+          files Claude edited and removes files it created (files changed again since are left alone; changes made
+          by commands, like commits, are not undone). A note "↩ The user undid Claude's file changes…" at the end
+          of a reply means that happened: those changes are gone.
         - Give Claude a complete task description; it does not see this conversation. Claude does remember its
           own earlier tasks in this chat: continue them (new_session = false) for follow-ups, start fresh
           (new_session = true) for unrelated work.

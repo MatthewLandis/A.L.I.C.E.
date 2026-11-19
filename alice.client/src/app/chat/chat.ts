@@ -5,9 +5,9 @@ import { RouterLink } from '@angular/router'; // lets the HTML link to the Memor
 import { Subscription, defer, finalize, retry } from 'rxjs';
 import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
-import { applyAgentEvent, groupWork, isAgentEvent, withApprovalState } from './agent-work';
+import { applyAgentEvent, groupWork, isAgentEvent, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
-import { Approval, ChatMessage, ConversationInfo, PendingAttachment, StreamEvent } from '../interfaces/interfaces';
+import { Approval, ChatMessage, ConversationInfo, PendingAttachment, StreamEvent, UndoState } from '../interfaces/interfaces';
 
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
 const SAVED_CHAT_KEY = 'alice.conversationId';
@@ -216,6 +216,42 @@ export class Chat {
 
   // For the HTML: Claude's work with back-to-back file changes grouped ("Edited 2 files +21 −1").
   readonly groupWork = groupWork;
+  readonly undoDescription = undoDescription;
+
+  // ---- Undo a Claude task: click Undo → "are you sure?" → Yes, undo ----
+
+  // First click: show what Undo would do, with Yes / Cancel.
+  askUndo(index: number) {
+    this.setUndo(index, { state: 'confirm', error: undefined });
+  }
+
+  cancelUndo(index: number) {
+    this.setUndo(index, { state: 'available' });
+  }
+
+  // "Yes, undo": the server puts the files back, and adds a note to the reply (shown right away).
+  confirmUndo(index: number) {
+    const undo = this.messages()[index]?.undo;
+    if (!undo) return;
+    this.setUndo(index, { state: 'working' });
+    this.chat.undo(undo.id).subscribe({
+      next: (result) => {
+        const text = this.messages()[index].text;
+        this.updateMessage(index, { text: `${text}\n\n${result.note}` });
+        this.setUndo(index, { state: 'done' });
+      },
+      error: (err) => {
+        // 404: already undone (or the copies are gone). Anything else: e.g. the task is still running.
+        if (err?.status === 404) this.setUndo(index, { state: 'gone', error: "These changes can't be undone anymore." });
+        else this.setUndo(index, { state: 'available', error: typeof err?.error === 'string' ? err.error : 'Undo failed. Please try again.' });
+      },
+    });
+  }
+
+  private setUndo(index: number, changes: Partial<UndoState>) {
+    const undo = this.messages()[index]?.undo;
+    if (undo) this.updateMessage(index, { undo: { ...undo, ...changes } });
+  }
 
   // Show a saved chat: ask the server for its messages and put them on screen.
   openChat(id: number) {

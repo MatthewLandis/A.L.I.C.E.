@@ -21,6 +21,7 @@ import { execSync } from 'node:child_process';
 import { createSdkMcpServer, query, tool, type CanUseTool, type HookCallback, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { lookAtPage } from './look.ts';
+import { TaskUndo, undoTask } from './undo.ts';
 import {
   ALWAYS_ALLOWED_TOOLS, CHECKLIST_TOOL, CODING_TOOLS, SDK_DENY_RULES,
   blockReason, changeStats, countLines, describe, editedFile, isGitPush, pathOf, progressLine,
@@ -38,6 +39,7 @@ const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000; // no answer within 10 minutes = den
 // ALICE's running app, for look_at_page (Visual Studio's dev server by default).
 const APP_URL = process.env.ALICE_APP_URL ?? 'https://localhost:65476';
 const SESSIONS_DIR = process.env.ALICE_AGENT_HOME ?? path.join(os.homedir(), '.alice-agent');
+const UNDO_DIR = path.join(SESSIONS_DIR, 'undo'); // copies of files from before each task (see undo.ts)
 
 if (!TOKEN || !process.env.ANTHROPIC_API_KEY) {
   console.error('alice.agent: ALICE_AGENT_TOKEN and ANTHROPIC_API_KEY must be set (ALICE.Server sets them).');
@@ -70,6 +72,9 @@ You were asked by ALICE on behalf of her user. Rules:
 type Decision = 'approve' | 'approve_file' | 'deny';
 type Pending = { resolve: (decision: Decision) => void };
 const pending = new Map<string, Pending>();
+
+// Undo ids of tasks that are running right now (they can't be undone until they finish or stop).
+const runningTasks = new Set<string>();
 
 function waitForApproval(id: string, signal: AbortSignal): Promise<Decision> {
   return new Promise((resolve) => {
@@ -196,9 +201,14 @@ async function runTask(task: string, send: Send, abort: AbortController, resume:
   });
 
   // 4. After a file change really happened: report it with its "+added −removed" line counts.
+  const undo = new TaskUndo(WORKSPACE, UNDO_DIR);
   const linesBefore = new Map<string, number>(); // Write replaces a whole file: remember its old length
   const rememberOldLength: HookCallback = async (input) => {
-    if (input.hook_event_name === 'PreToolUse' && input.tool_name === 'Write') {
+    if (input.hook_event_name !== 'PreToolUse') return {};
+    // For Undo: keep a copy of the file as it is before Claude's first edit to it.
+    const edited = editedFile(input.tool_name, (input.tool_input ?? {}) as Record<string, unknown>, WORKSPACE);
+    if (edited !== null) undo.remember(pathOf((input.tool_input ?? {}) as Record<string, unknown>)!);
+    if (input.tool_name === 'Write') {
       const file = pathOf((input.tool_input ?? {}) as Record<string, unknown>);
       try { linesBefore.set(input.tool_use_id, file ? countLines(readFileSync(path.resolve(WORKSPACE, file), 'utf8')) : 0); }
       catch { linesBefore.set(input.tool_use_id, 0); } // new file
@@ -212,6 +222,9 @@ async function runTask(task: string, send: Send, abort: AbortController, resume:
     if (file === null) return {};
     const { added, removed } = changeStats(input.tool_name, toolInput, linesBefore.get(input.tool_use_id) ?? 0);
     send({ type: 'file_change', file: path.relative(WORKSPACE, file), added, removed, diff: describe(input.tool_name, toolInput, WORKSPACE).detail });
+    // Undo is offered as soon as something changed (so it works even if the task is stopped halfway).
+    undo.recordAfter(pathOf(toolInput)!);
+    send({ type: 'undo_available', id: undo.id, files: undo.files() });
     return {};
   };
 
@@ -245,35 +258,40 @@ async function runTask(task: string, send: Send, abort: AbortController, resume:
   // Claude's text between steps is "narration" ("Now the worker. It keeps…"). It's held back until
   // the next step starts, because Claude's LAST text is its final report, which goes to ALICE instead.
   let pendingText = '';
-  for await (const message of run) {
-    if (message.type === 'assistant') {
-      state.started = true;
-      for (const block of message.message.content) {
-        if (block.type === 'text' && block.text.trim()) {
-          pendingText += (pendingText ? '\n\n' : '') + block.text.trim();
-        } else if (block.type === 'tool_use') {
-          if (pendingText) {
-            send({ type: 'narration', text: pendingText });
-            pendingText = '';
+  runningTasks.add(undo.id); // no Undo while Claude is still working on these files
+  try {
+    for await (const message of run) {
+      if (message.type === 'assistant') {
+        state.started = true;
+        for (const block of message.message.content) {
+          if (block.type === 'text' && block.text.trim()) {
+            pendingText += (pendingText ? '\n\n' : '') + block.text.trim();
+          } else if (block.type === 'tool_use') {
+            if (pendingText) {
+              send({ type: 'narration', text: pendingText });
+              pendingText = '';
+            }
+            // Show what Claude is doing ("Read chat.ts", "Running: npm test"); the checklist shows itself.
+            if (block.name !== CHECKLIST_TOOL)
+              send({ type: 'progress', text: progressLine(block.name, (block.input ?? {}) as Record<string, unknown>, WORKSPACE) });
           }
-          // Show what Claude is doing ("Read chat.ts", "Running: npm test"); the checklist shows itself.
-          if (block.name !== CHECKLIST_TOOL)
-            send({ type: 'progress', text: progressLine(block.name, (block.input ?? {}) as Record<string, unknown>, WORKSPACE) });
         }
+      } else if (message.type === 'result') {
+        const report = message.subtype === 'success'
+          ? message.result
+          : `Claude stopped early (${message.subtype}). ${'errors' in message ? message.errors.join(' ') : ''}`;
+        send({
+          type: 'done',
+          report,
+          isError: message.is_error,
+          costUsd: message.total_cost_usd,
+          turns: message.num_turns,
+          sessionId: message.session_id, // ALICE stores this, to continue next time
+        });
       }
-    } else if (message.type === 'result') {
-      const report = message.subtype === 'success'
-        ? message.result
-        : `Claude stopped early (${message.subtype}). ${'errors' in message ? message.errors.join(' ') : ''}`;
-      send({
-        type: 'done',
-        report,
-        isError: message.is_error,
-        costUsd: message.total_cost_usd,
-        turns: message.num_turns,
-        sessionId: message.session_id, // ALICE stores this, to continue next time
-      });
     }
+  } finally {
+    runningTasks.delete(undo.id);
   }
 }
 
@@ -307,6 +325,20 @@ const server = http.createServer(async (req, res) => {
     if (!entry) { res.writeHead(404).end(); return; }
     entry.resolve(body.approve !== true ? 'deny' : body.allEditsToFile === true ? 'approve_file' : 'approve');
     res.writeHead(204).end();
+    return;
+  }
+
+  // Undo a finished task's file changes → { restored, removed, skipped }, or 404 if unknown / already undone.
+  const undoMatch = req.url?.match(/^\/undo\/([0-9a-f-]{36})$/);
+  if (req.method === 'POST' && undoMatch) {
+    if (runningTasks.has(undoMatch[1])) { res.writeHead(409).end('That task is still running. Stop it first.'); return; }
+    try {
+      const result = undoTask(undoMatch[1], WORKSPACE, UNDO_DIR);
+      if (!result) { res.writeHead(404).end(); return; }
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result));
+    } catch (err) {
+      res.writeHead(500).end(err instanceof Error ? err.message : String(err));
+    }
     return;
   }
 

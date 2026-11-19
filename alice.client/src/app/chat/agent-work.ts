@@ -1,9 +1,9 @@
-import { AgentEvent, Approval, ChatMessage, StreamEvent, WorkItem } from '../interfaces/interfaces';
+import { AgentEvent, Approval, ChatMessage, StreamEvent, UndoFile, WorkItem } from '../interfaces/interfaces';
 
 // Turns Claude's events into what the chat shows. Plain functions (no Angular), so they're easy to test,
 // and the same code is used for live events AND for reopened chats (which replay the saved events).
 
-const AGENT_EVENTS = new Set(['progress', 'narration', 'checklist', 'file_change', 'approval', 'approval_done']);
+const AGENT_EVENTS = new Set(['progress', 'narration', 'checklist', 'file_change', 'approval', 'approval_done', 'undo_available', 'undone']);
 
 export function isAgentEvent(event: StreamEvent): event is AgentEvent {
   return AGENT_EVENTS.has(event.type);
@@ -27,6 +27,11 @@ export function applyAgentEvent(msg: ChatMessage, event: AgentEvent): ChatMessag
     }
     case 'approval_done':
       return withApprovalState(msg, event.id, !event.approved ? 'denied' : event.allFile ? 'approved_file' : 'approved');
+    case 'undo_available':
+      // Sent after every file change, with the whole list so far: the newest one counts.
+      return { ...msg, undo: { id: event.id, files: event.files, state: 'available' } };
+    case 'undone':
+      return msg.undo?.id === event.id ? { ...msg, undo: { ...msg.undo, state: 'done' } } : msg;
   }
 }
 
@@ -37,6 +42,17 @@ export function withApprovalState(msg: ChatMessage, id: string, state: Approval[
     ...msg,
     work: msg.work.map((w) => (w.kind === 'approval' && w.approval.id === id ? { kind: 'approval', approval: { ...w.approval, state } } : w)),
   };
+}
+
+// For the "are you sure?" line: "This puts back chat.css and chat.html and removes new.ts (Claude created it)."
+export function undoDescription(files: UndoFile[]): string {
+  const list = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+  const back = files.filter((f) => f.canUndo && f.change !== 'created').map((f) => f.file);
+  const remove = files.filter((f) => f.canUndo && f.change === 'created').map((f) => f.file);
+  const parts: string[] = [];
+  if (back.length) parts.push(`puts back ${list(back)} as ${back.length === 1 ? 'it was' : 'they were'}`);
+  if (remove.length) parts.push(`removes ${list(remove)} (Claude created ${remove.length === 1 ? 'it' : 'them'})`);
+  return parts.length ? `This ${parts.join(' and ')}.` : 'There is nothing Undo can put back.';
 }
 
 // For display: back-to-back file changes become ONE group, like "Edited 2 files +21 −1".

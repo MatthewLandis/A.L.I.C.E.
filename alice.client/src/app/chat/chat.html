@@ -105,6 +105,30 @@
         } @else {
         <div class="alice" [innerHTML]="msg.text | markdown"></div>
         }
+        <!-- Undo Claude's file changes from this reply (only once Claude has finished). After undoing,
+             the button goes away and a "↩ …undone…" line at the end of the reply says what happened. -->
+        @if (msg.undo && msg.undo.state !== 'done' && !(sending() && $last)) {
+        <div class="undo">
+          @switch (msg.undo.state) {
+          @case ('available') {
+          <button type="button" (click)="askUndo($index)">
+            ↩ Undo Claude's changes ({{ msg.undo.files.length }} file{{ msg.undo.files.length === 1 ? '' : 's' }})
+          </button>
+          }
+          @case ('confirm') {
+          <p>{{ undoDescription(msg.undo.files) }} Files changed again since Claude finished are left alone.</p>
+          <button type="button" class="primary" (click)="confirmUndo($index)">Yes, undo</button>
+          <button type="button" (click)="cancelUndo($index)">Cancel</button>
+          }
+          @case ('working') {
+          <p role="status">Undoing…</p>
+          }
+          }
+          @if (msg.undo.error) {
+          <p class="undo-error" role="alert">{{ msg.undo.error }}</p>
+          }
+        </div>
+        }
         @if (msg.imageUrl) {
         <img [src]="msg.imageUrl" alt="Image created by ALICE" />
         }

@@ -150,6 +150,19 @@ public class ClaudeAgentClient(AgentSettings settings, IHttpClientFactory httpFa
         }
     }
 
+    // Puts back the files one Claude task changed. Returns { restored, removed, skipped },
+    // or null if the worker doesn't know that task (already undone, or never changed anything).
+    // Throws with the worker's reason if it refuses (e.g. the task is still running).
+    public async Task<UndoResult?> Undo(string undoId)
+    {
+        using HttpResponseMessage response = await Http().PostAsync($"/undo/{undoId}", null);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException(await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<UndoResult>(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+    }
+
     public async Task<bool> IsRunning()
     {
         try

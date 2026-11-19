@@ -12,6 +12,30 @@ export interface ChatMessage {
   attachments?: AttachmentView[]; // files you attached (only on your messages)
   work?: WorkItem[];           // everything Claude showed while working, in order (see agent-work.ts)
   checklist?: ChecklistItem[]; // Claude's plan: ✔ completed, ◌ in_progress, ○ pending
+  undo?: UndoState;            // set when Claude changed files: the Undo button under the reply
+}
+
+// One file a Claude task changed (what Undo would put back).
+export interface UndoFile {
+  file: string;
+  change: 'edited' | 'created' | 'deleted';
+  canUndo: boolean; // false for files too big to keep a copy of
+}
+
+// The Undo button's state: available → confirm (are you sure?) → working → done. 'gone' = can't be undone anymore.
+export interface UndoState {
+  id: string;
+  files: UndoFile[];
+  state: 'available' | 'confirm' | 'working' | 'done' | 'gone';
+  error?: string;
+}
+
+// What the server answers after an Undo.
+export interface UndoResult {
+  restored: string[];
+  removed: string[];
+  skipped: { file: string; reason: string }[];
+  note: string; // the "↩ …undone…" line added to the end of the reply
 }
 
 // An attachment shown in the chat. url: a "data:" URL right after sending, or /api/attachments/{id} later.
@@ -76,7 +100,9 @@ export type AgentEvent =
   | { type: 'checklist'; items: ChecklistItem[] }
   | { type: 'file_change'; file: string; added: number; removed: number; diff: string }
   | { type: 'approval'; id: string; title: string; detail: string; file?: string | null }
-  | { type: 'approval_done'; id: string; approved: boolean; allFile?: boolean };
+  | { type: 'approval_done'; id: string; approved: boolean; allFile?: boolean }
+  | { type: 'undo_available'; id: string; files: UndoFile[] } // Claude changed files: Undo is possible
+  | { type: 'undone'; id: string };                           // saved after you clicked Undo
 
 // One past chat, for the "past chats" list.
 export interface ConversationInfo {

@@ -4,7 +4,8 @@ import { Observable, Subject, of, throwError } from 'rxjs';
 import { Chat, formatElapsed } from './chat';
 import { ChatService, parseEvents } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
-import { Approval, ChatRequest, StoredMessage, StreamEvent } from '../interfaces/interfaces';
+import { Approval, ChatRequest, StoredMessage, StreamEvent, UndoResult } from '../interfaces/interfaces';
+import { undoDescription } from './agent-work';
 
 // A pretend ChatService: the test decides what the "server" sends back.
 class FakeChatService {
@@ -28,6 +29,12 @@ class FakeChatService {
   answerApproval(id: string, approve: boolean, allEditsToFile = false) {
     this.answers.push({ id, approve, allEditsToFile });
     return of(undefined);
+  }
+  undos: string[] = [];
+  undoAnswer: Observable<UndoResult> = of({ restored: ['chat.css'], removed: [], skipped: [], note: '*↩ undone: restored chat.css.*' });
+  undo(id: string) {
+    this.undos.push(id);
+    return this.undoAnswer;
   }
   getConversations() {
     this.conversationsLoaded++;
@@ -387,6 +394,87 @@ describe('Chat', () => {
     }];
     const chat = create();
     expect(chat.messages()[0].attachments?.[0].url).toBe('/api/attachments/3');
+  });
+
+  // ---- Undo a Claude task ----
+
+  // A finished reply in which Claude edited chat.css and created new.ts.
+  function finishedClaudeReply() {
+    const chat = create();
+    chat.draft.set('Make it red');
+    chat.send();
+    fake.streams[0].next({ type: 'undo_available', id: 'u1', files: [{ file: 'chat.css', change: 'edited', canUndo: true }] });
+    fake.streams[0].next({ type: 'undo_available', id: 'u1', files: [
+      { file: 'chat.css', change: 'edited', canUndo: true }, { file: 'new.ts', change: 'created', canUndo: true }] });
+    expect(chat.messages()[1].undo?.files.length).toBe(2); // the newest list counts
+    fake.streams[0].next({ type: 'done', conversationId: 7, reply: 'Done.', imageUrl: null });
+    fake.streams[0].complete();
+    return chat;
+  }
+
+  it('Undo asks first, then puts the files back and notes it in the reply', () => {
+    const chat = finishedClaudeReply();
+    chat.askUndo(1);
+    expect(chat.messages()[1].undo?.state).toBe('confirm');
+    expect(fake.undos).toEqual([]); // nothing happens until "Yes, undo"
+
+    chat.confirmUndo(1);
+    expect(fake.undos).toEqual(['u1']);
+    expect(chat.messages()[1].undo?.state).toBe('done');
+    expect(chat.messages()[1].text).toBe('Done.\n\n*↩ undone: restored chat.css.*');
+  });
+
+  it('Cancel leaves everything as it was', () => {
+    const chat = finishedClaudeReply();
+    chat.askUndo(1);
+    chat.cancelUndo(1);
+    expect(chat.messages()[1].undo?.state).toBe('available');
+    expect(fake.undos).toEqual([]);
+  });
+
+  it('says so when the changes can no longer be undone', () => {
+    const chat = finishedClaudeReply();
+    fake.undoAnswer = throwError(() => ({ status: 404 }));
+    chat.confirmUndo(1);
+    expect(chat.messages()[1].undo?.state).toBe('gone');
+    expect(chat.messages()[1].undo?.error).toContain("can't be undone");
+    expect(chat.messages()[1].text).toBe('Done.');
+  });
+
+  it('hides the Undo button while Claude is still working', () => {
+    const fixture = TestBed.createComponent(Chat);
+    const chat = fixture.componentInstance;
+    chat.draft.set('Make it red');
+    chat.send();
+    fake.streams[0].next({ type: 'undo_available', id: 'u1', files: [{ file: 'chat.css', change: 'edited', canUndo: true }] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.undo')).toBeNull();
+
+    fake.streams[0].next({ type: 'done', conversationId: 7, reply: 'Done.', imageUrl: null });
+    fake.streams[0].complete();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.undo')?.textContent).toContain("Undo Claude's changes (1 file)");
+  });
+
+  it('a reopened chat remembers that it was undone', () => {
+    localStorage.setItem('alice.conversationId', '12');
+    fake.storedMessages = [{
+      role: 'alice', text: 'Done.', createdAt: '2026-11-19T10:00:00Z', imageUrl: null,
+      agentLog: [
+        { type: 'undo_available', id: 'u1', files: [{ file: 'chat.css', change: 'edited', canUndo: true }] },
+        { type: 'undone', id: 'u1' },
+      ],
+    }];
+    expect(create().messages()[0].undo?.state).toBe('done');
+  });
+
+  it('describes what Undo will do in plain words', () => {
+    expect(undoDescription([{ file: 'chat.css', change: 'edited', canUndo: true }]))
+      .toBe('This puts back chat.css as it was.');
+    expect(undoDescription([
+      { file: 'a.css', change: 'edited', canUndo: true }, { file: 'b.html', change: 'edited', canUndo: true },
+      { file: 'new.ts', change: 'created', canUndo: true }]))
+      .toBe('This puts back a.css and b.html as they were and removes new.ts (Claude created it).');
   });
 
   it('ignores blank messages', () => {
