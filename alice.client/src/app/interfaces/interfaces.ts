@@ -113,6 +113,8 @@ export interface ConversationInfo {
   id: number;
   title: string;
   createdAt: string; // dates arrive from the server as text, e.g. "2026-11-16T23:44:32Z"
+  updatedAt?: string; // when its newest message was written (the list is sorted by this)
+  snippet?: string | null; // while searching: the matching bit of a message
 }
 
 // A saved message, as the server sends it when reopening a chat.

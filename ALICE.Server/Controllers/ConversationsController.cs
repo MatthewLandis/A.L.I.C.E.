@@ -6,7 +6,9 @@ using ALICE.Server.Data;
 namespace ALICE.Server.Controllers;
 
 // What Angular gets back when it lists chats or reopens one.
-public record ConversationInfo(int Id, string Title, DateTime CreatedAt);
+// UpdatedAt: when its newest message was written. Snippet: when searching, the matching bit of a message.
+public record ConversationInfo(int Id, string Title, DateTime CreatedAt, DateTime UpdatedAt, string? Snippet = null);
+public record RenameRequest(string? Title);
 // AgentLog: Claude's work events for this reply (a JSON list), or null.
 // Attachments: the files you attached to this message (empty list if none).
 // Id: the message's id (used by Edit / Regenerate).
@@ -19,14 +21,91 @@ public record AttachmentInfo(string Name, string ContentType, string Url);
 [Route("api/conversations")]
 public class ConversationsController(AliceDbContext db) : ControllerBase
 {
-    // GET /api/conversations → the 50 newest chats.
+    private const int MaxListed = 100;
+    public const int MaxTitleLength = 100;
+
+    // GET /api/conversations          → the newest chats (most recently used first)
+    // GET /api/conversations?q=rocks  → chats whose title or messages contain "rocks" (any case),
+    //                                   with a snippet of the newest matching message
     [HttpGet]
-    public async Task<List<ConversationInfo>> List() =>
-        await db.Conversations
-            .OrderByDescending(c => c.Id)
-            .Take(50)
-            .Select(c => new ConversationInfo(c.Id, c.Title, c.CreatedAt))
+    public async Task<List<ConversationInfo>> List(string? q = null)
+    {
+        string query = (q ?? "").Trim().ToLower();
+        var chats = db.Conversations.AsQueryable();
+        Dictionary<int, string> snippets = [];
+
+        if (query.Length > 0)
+        {
+            // Your messages and ALICE's replies that contain the words (newest first).
+            var hits = await db.Messages
+                .Where(m => (m.Role == "user" || m.Role == "alice") && m.Text.ToLower().Contains(query))
+                .OrderByDescending(m => m.Id)
+                .Take(500)
+                .Select(m => new { m.ConversationId, m.Text })
+                .ToListAsync();
+            foreach (var hit in hits)
+                snippets.TryAdd(hit.ConversationId, Snippet(hit.Text, query));
+            var hitIds = snippets.Keys.ToList();
+            chats = chats.Where(c => c.Title.ToLower().Contains(query) || hitIds.Contains(c.Id));
+        }
+
+        var rows = await chats
+            .Select(c => new
+            {
+                c.Id, c.Title, c.CreatedAt,
+                // the time of its newest message: chats you used recently come first
+                UpdatedAt = c.Messages.Max(m => (DateTime?)m.CreatedAt) ?? c.CreatedAt,
+            })
+            .OrderByDescending(c => c.UpdatedAt)
+            .Take(MaxListed)
             .ToListAsync();
+        return rows.Select(c => new ConversationInfo(c.Id, c.Title, c.CreatedAt, c.UpdatedAt, snippets.GetValueOrDefault(c.Id)))
+            .ToList();
+    }
+
+    // PATCH /api/conversations/12  { "title": "Rock collection" } → renames the chat.
+    [HttpPatch("{id:int}")]
+    public async Task<IActionResult> Rename(int id, RenameRequest request)
+    {
+        string title = (request.Title ?? "").Trim();
+        if (title.Length == 0)
+            return BadRequest("The name can't be empty.");
+        if (title.Length > MaxTitleLength)
+            title = title[..MaxTitleLength];
+
+        Conversation? chat = await db.Conversations.FindAsync(id);
+        if (chat is null)
+            return NotFound();
+        chat.Title = title;
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    // DELETE /api/conversations/12 → deletes the chat for good: its messages, images and attachments too.
+    // Facts ALICE saved from it are KEPT (they just forget which message they came from).
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        Conversation? chat = await db.Conversations.FindAsync(id);
+        if (chat is null)
+            return NotFound();
+        db.Conversations.Remove(chat);   // the database removes its messages etc. with it (cascade)
+        await db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    // About 100 characters of the message around the first place the words appear, e.g. "…my favorite rocks are…".
+    public static string Snippet(string text, string query)
+    {
+        const int around = 35;   // characters on each side: fits in two lines of the chat list
+        string flat = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));   // no line breaks
+        int at = flat.ToLower().IndexOf(query, StringComparison.Ordinal);
+        if (at < 0)
+            return flat.Length <= 2 * around ? flat : flat[..(2 * around)] + "…";
+        int start = Math.Max(0, at - around);
+        int end = Math.Min(flat.Length, at + query.Length + around);
+        return (start > 0 ? "…" : "") + flat[start..end] + (end < flat.Length ? "…" : "");
+    }
 
     // GET /api/conversations/12/messages → that chat's messages, oldest first.
     // Only your messages and ALICE's replies ("[memory]" notes are for ALICE, not the screen).

@@ -1,0 +1,203 @@
+/* The chat list on the left. Plain styles to start from; restyle freely. */
+:host {
+  display: block;
+  height: 100%;
+}
+
+aside {
+  display: flex;
+  flex-direction: column;
+  width: 260px;
+  height: 100%;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+}
+
+button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.new {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 0.9rem;
+}
+
+.new:hover,
+.close:hover {
+  background: var(--surface-strong);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* × only on phones (where the list covers the chat). */
+.close {
+  display: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 1.2rem;
+}
+
+.search {
+  padding: 0 8px 8px;
+}
+
+.search input {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+nav {
+  flex: 1;
+  overflow-y: auto; /* the list scrolls, the top stays */
+  padding: 0 8px 16px;
+}
+
+h3 {
+  margin: 12px 8px 4px;
+  color: var(--text-faded);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+ul {
+  list-style: none;
+}
+
+li {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+
+li:hover,
+li.current {
+  background: var(--surface-strong);
+}
+
+.chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis; /* long names end in "…" */
+  white-space: nowrap;
+}
+
+/* While searching: the matching text, up to 2 lines (so the word you searched for is visible). */
+.snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  color: var(--text-faded);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+/* ✎ and 🗑 show when you point at a chat (always on touch screens). */
+.actions {
+  display: flex;
+  opacity: 0;
+}
+
+li:hover .actions,
+li.current .actions,
+.actions:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .actions {
+    opacity: 1;
+  }
+}
+
+.actions button {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+}
+
+.actions button:hover {
+  background: var(--border);
+}
+
+.rename {
+  flex: 1;
+  min-width: 0;
+  margin: 2px;
+  padding: 5px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  font-size: 0.8rem;
+}
+
+.confirm span {
+  flex-basis: 100%;
+}
+
+.confirm button {
+  padding: 3px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+}
+
+.confirm .danger {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff;
+}
+
+.empty {
+  padding: 12px 8px;
+  color: var(--text-faded);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 767px) {
+  .close {
+    display: block;
+  }
+}

@@ -1,16 +1,20 @@
+<!-- The whole page: the chat list on the left (☰ shows/hides it), the chat on the right. -->
+<div class="layout">
+@if (sidebarOpen()) {
+<app-sidebar [chats]="conversations()" [currentId]="conversationId()" [busy]="sending()"
+             (open)="openFromSidebar($event)" (newChat)="newChatFromSidebar()" (searchFor)="onSearch($event)"
+             (rename)="renameChat($event)" (remove)="deleteChat($event)" (closeList)="sidebarOpen.set(false)" />
+<!-- Phones: a dark backdrop behind the list; tapping it closes the list. -->
+<div class="backdrop" (click)="sidebarOpen.set(false)"></div>
+}
 <section>
   <!-- Slim top bar: name on the left, controls on the right. -->
   <header>
+    <button type="button" class="menu" (click)="sidebarOpen.set(!sidebarOpen())"
+            [attr.aria-expanded]="sidebarOpen()" aria-label="Show or hide the chat list" title="Chats">☰</button>
     <h1>A.L.I.C.E.</h1>
     <p>Autonomous Layered Intelligence Coordination Engine</p>
     <nav>
-      <button type="button" (click)="newChat()">New chat</button>
-      <select (change)="openChat(+$any($event.target).value)">
-        <option value="" disabled [selected]="conversationId() === null">Past chats</option>
-        @for (c of conversations(); track c.id) {
-        <option [value]="c.id" [selected]="c.id === conversationId()">{{ c.title }}</option>
-        }
-      </select>
       <label class="toggle">
         <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
         Temporary chat
@@ -252,3 +256,4 @@
     }
   </form>
 </section>
+</div>

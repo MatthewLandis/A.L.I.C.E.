@@ -1,0 +1,52 @@
+<aside>
+  <div class="top">
+    <button type="button" class="new" (click)="newChat.emit()" [disabled]="busy()">＋ New chat</button>
+    <button type="button" class="close" (click)="closeList.emit()" aria-label="Close the chat list">×</button>
+  </div>
+
+  <!-- Search: titles AND what was said in the chats (any case). -->
+  <div class="search">
+    <input type="search" placeholder="Search chats" aria-label="Search chats"
+           [value]="query()" (input)="onSearch($any($event.target).value)"
+           (keydown.escape)="clearSearch()" />
+  </div>
+
+  <nav aria-label="Past chats">
+    @for (group of groups(); track group.label) {
+    <h3>{{ group.label }}</h3>
+    <ul>
+      @for (chat of group.chats; track chat.id) {
+      <li [class.current]="chat.id === currentId()">
+        @if (renaming() === chat.id) {
+        <!-- Rename: Enter saves, Esc cancels, clicking elsewhere saves. -->
+        <input class="rename" aria-label="New name for this chat" maxlength="100"
+               [value]="renameDraft()" (input)="renameDraft.set($any($event.target).value)"
+               (keydown)="onRenameKeydown($event, chat)" (blur)="saveRename(chat)" />
+        } @else if (confirmingDelete() === chat.id) {
+        <div class="confirm">
+          <span>Delete “{{ chat.title }}”? This can't be undone. Facts ALICE saved are kept.</span>
+          <button type="button" class="danger" (click)="confirmDelete(chat)">Delete</button>
+          <button type="button" (click)="confirmingDelete.set(null)">Cancel</button>
+        </div>
+        } @else {
+        <button type="button" class="chat" (click)="open.emit(chat.id)" [disabled]="busy()"
+                [title]="busy() ? 'Wait for ALICE to finish (or press Stop)' : chat.title"
+                [attr.aria-current]="chat.id === currentId() ? 'page' : null">
+          <span class="title">{{ chat.title }}</span>
+          @if (chat.snippet) {
+          <span class="snippet">{{ chat.snippet }}</span>
+          }
+        </button>
+        <span class="actions">
+          <button type="button" (click)="startRename(chat)" [attr.aria-label]="'Rename ' + chat.title" title="Rename">✎</button>
+          <button type="button" (click)="askDelete(chat)" [attr.aria-label]="'Delete ' + chat.title" title="Delete">🗑</button>
+        </span>
+        }
+      </li>
+      }
+    </ul>
+    } @empty {
+    <p class="empty">{{ query().trim() ? 'No chats found.' : 'No chats yet.' }}</p>
+    }
+  </nav>
+</aside>

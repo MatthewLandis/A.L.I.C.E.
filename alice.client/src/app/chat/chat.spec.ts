@@ -6,7 +6,7 @@ import { Chat, formatElapsed } from './chat';
 import { ChatService, parseEvents } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons } from './copy-buttons';
-import { Approval, ChatRequest, StoredMessage, StreamEvent, UndoResult } from '../interfaces/interfaces';
+import { Approval, ChatRequest, ConversationInfo, StoredMessage, StreamEvent, UndoResult } from '../interfaces/interfaces';
 import { undoDescription } from './agent-work';
 
 // A pretend ChatService: the test decides what the "server" sends back.
@@ -38,9 +38,22 @@ class FakeChatService {
     this.undos.push(id);
     return this.undoAnswer;
   }
-  getConversations() {
+  chatList: ConversationInfo[] = [];
+  searchedFor: string[] = [];
+  getConversations(query = '') {
     this.conversationsLoaded++;
-    return of([]);
+    if (query) this.searchedFor.push(query);
+    return of(this.chatList);
+  }
+  renamed: { id: number; title: string }[] = [];
+  renameConversation(id: number, title: string) {
+    this.renamed.push({ id, title });
+    return of(undefined);
+  }
+  deleted: number[] = [];
+  deleteConversation(id: number) {
+    this.deleted.push(id);
+    return of(undefined);
   }
   getMessages() {
     return of(this.storedMessages);
@@ -396,6 +409,53 @@ describe('Chat', () => {
     }];
     const chat = create();
     expect(chat.messages()[0].attachments?.[0].url).toBe('/api/attachments/3');
+  });
+
+  // ---- The chat list (sidebar) ----
+
+  const rocksChat = { id: 7, title: 'Rocks', createdAt: '2026-11-19T10:00:00Z', updatedAt: '2026-11-19T10:00:00Z' };
+  const pastaChat = { id: 8, title: 'Pasta', createdAt: '2026-11-18T10:00:00Z', updatedAt: '2026-11-18T10:00:00Z' };
+
+  it('searches after you stop typing, with only the last text', async () => {
+    vi.useFakeTimers();
+    const chat = create();
+    chat.onSearch('gra');
+    chat.onSearch('granite');
+    expect(fake.searchedFor).toEqual([]);   // not every letter
+    await vi.advanceTimersByTimeAsync(300);
+    expect(fake.searchedFor).toEqual(['granite']);
+    vi.useRealTimers();
+  });
+
+  it('renames a chat right away and tells the server', () => {
+    fake.chatList = [rocksChat];
+    const chat = create();
+    chat.renameChat({ id: 7, title: 'Rock collection' });
+    expect(chat.conversations()[0].title).toBe('Rock collection');
+    expect(fake.renamed).toEqual([{ id: 7, title: 'Rock collection' }]);
+  });
+
+  it('deleting the open chat empties the screen', () => {
+    fake.chatList = [rocksChat, pastaChat];
+    localStorage.setItem('alice.conversationId', '7');
+    fake.storedMessages = [{ role: 'user', text: 'Hi', createdAt: '2026-11-19T10:00:00Z', imageUrl: null }];
+    const chat = create();
+    expect(chat.conversationId()).toBe(7);
+
+    chat.deleteChat(7);
+    expect(fake.deleted).toEqual([7]);
+    expect(chat.conversations().map((c) => c.id)).toEqual([8]);
+    expect(chat.conversationId()).toBeNull();
+    expect(chat.messages()).toEqual([]);
+  });
+
+  it("can't switch chats while ALICE is replying", () => {
+    const chat = create();
+    chat.draft.set('Hello');
+    chat.send();
+    chat.openFromSidebar(8);
+    chat.newChatFromSidebar();
+    expect(chat.messages().length).toBe(2); // still this chat
   });
 
   // ---- Edit and Regenerate ----

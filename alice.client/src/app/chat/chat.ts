@@ -2,10 +2,12 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common'; // step 1: bring DatePipe into this file
 import { FormsModule } from '@angular/forms'; // gives <form> the (ngSubmit) event, which stops the page reload
 import { RouterLink } from '@angular/router'; // lets the HTML link to the Memory page
-import { Subscription, defer, finalize, retry } from 'rxjs';
+import { Subject, Subscription, debounceTime, defer, finalize, retry, switchMap } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons, copyText } from './copy-buttons';
+import { Sidebar } from './sidebar';
 import { applyAgentEvent, groupWork, isAgentEvent, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
 import { Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, StreamEvent, UndoState } from '../interfaces/interfaces';
@@ -15,7 +17,7 @@ const SAVED_CHAT_KEY = 'alice.conversationId';
 
 @Component({
   selector: 'app-chat',
-  imports: [DatePipe, FormsModule, MarkdownPipe, RouterLink, CopyButtons], // step 2: hands them to the HTML
+  imports: [DatePipe, FormsModule, MarkdownPipe, RouterLink, CopyButtons, Sidebar], // step 2: hands them to the HTML
   templateUrl: './chat.html',
   styleUrl: './chat.css',
 })
@@ -47,6 +49,10 @@ export class Chat {
   constructor() {
     inject(DestroyRef).onDestroy(() => clearInterval(this.ticker)); // stop the timer if the page goes away
     this.loadConversations();
+    // Search: switchMap drops an older search's answer if you've typed more since.
+    this.searches
+      .pipe(debounceTime(250), switchMap((query) => this.chat.getConversations(query)), takeUntilDestroyed())
+      .subscribe({ next: (list) => this.conversations.set(list), error: (err) => console.log(err) });
     const savedId = readSavedChat();
     if (savedId !== null) this.openChat(savedId);
   }
@@ -389,6 +395,52 @@ export class Chat {
     });
   }
 
+  // ---- The chat list on the left (see sidebar.ts) ----
+
+  // Shown at first on wide screens; on phones it opens over the chat with ☰.
+  readonly sidebarOpen = signal(isWideScreen());
+  private searchText = '';
+  private readonly searches = new Subject<string>();
+
+  // You typed in the search box: ask the server (waiting 250 ms after the last key, so not every letter).
+  onSearch(query: string) {
+    this.searchText = query;
+    this.searches.next(query);
+  }
+
+  // A chat in the list was clicked (on phones the list closes again).
+  openFromSidebar(id: number) {
+    if (this.sending()) return;
+    this.openChat(id);
+    if (!isWideScreen()) this.sidebarOpen.set(false);
+  }
+
+  newChatFromSidebar() {
+    if (this.sending()) return;
+    this.setTemporary(false);
+    if (!isWideScreen()) this.sidebarOpen.set(false);
+  }
+
+  renameChat({ id, title }: { id: number; title: string }) {
+    this.conversations.update((list) => list.map((c) => (c.id === id ? { ...c, title } : c))); // show it right away
+    this.chat.renameConversation(id, title).subscribe({
+      error: (err) => {
+        console.log(err);
+        this.loadConversations(); // put the real names back
+      },
+    });
+  }
+
+  deleteChat(id: number) {
+    this.chat.deleteConversation(id).subscribe({
+      next: () => {
+        this.conversations.update((list) => list.filter((c) => c.id !== id));
+        if (id === this.conversationId() && !this.sending()) this.newChat(); // it was open: empty screen
+      },
+      error: (err) => console.log(err),
+    });
+  }
+
   // Start over: empty screen, and the next message creates a new conversation.
   newChat() {
     this.conversationId.set(null);
@@ -403,7 +455,7 @@ export class Chat {
   }
 
   private loadConversations() {
-    this.chat.getConversations().subscribe({
+    this.chat.getConversations(this.searchText).subscribe({
       next: (list) => this.conversations.set(list),
       error: (err) => console.log(err),
     });
@@ -457,4 +509,9 @@ function saveChat(id: number | null) {
   } catch {
     // storage not available: the app still works, it just won't reopen the chat after a reload
   }
+}
+
+// Wide enough to show the chat list next to the chat (tablets and computers).
+function isWideScreen(): boolean {
+  return (globalThis.innerWidth ?? 1024) >= 768;
 }

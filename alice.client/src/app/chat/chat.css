@@ -1,8 +1,53 @@
-/* Whole page: top bar, scrolling messages, input bar. */
+/* Whole page: the chat list (sidebar.css) on the left, the chat on the right. */
+.layout {
+  display: flex;
+  height: 100dvh;
+}
+
+/* The chat: top bar, scrolling messages, input bar. */
 section {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-width: 0; /* lets long content shrink instead of pushing the page wider */
   height: 100dvh;
+}
+
+/* ☰: shows or hides the chat list. */
+.menu {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.menu:hover {
+  background: var(--surface);
+}
+
+.backdrop {
+  display: none;
+}
+
+/* Phones: the list opens OVER the chat, with a dark backdrop behind it. */
+@media (max-width: 767px) {
+  app-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0; /* top, right, bottom, left: pinned to the left edge */
+    z-index: 20;
+  }
+
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    background: rgb(0 0 0 / 0.3);
+  }
 }
 
 /* ---- Top bar ---- */
@@ -36,7 +81,6 @@ nav {
 }
 
 nav button,
-nav select,
 nav a,
 .toggle {
   display: flex;
@@ -54,7 +98,6 @@ nav a,
 }
 
 nav button:hover,
-nav select:hover,
 nav a:hover,
 .toggle:hover {
   background: var(--surface);
@@ -678,7 +721,6 @@ form button.attach:hover {
   }
 
   nav button,
-  nav select,
   nav a,
   .toggle {
     padding: 6px;

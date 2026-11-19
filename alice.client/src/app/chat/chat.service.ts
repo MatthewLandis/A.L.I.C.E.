@@ -58,9 +58,19 @@ export class ChatService {
     return this.http.post<UndoResult>(`/api/agent/undo/${id}`, null);
   }
 
-  // The newest past chats, for the "past chats" list.
-  getConversations(): Observable<ConversationInfo[]> {
-    return this.http.get<ConversationInfo[]>('/api/conversations');
+  // Past chats for the sidebar, most recently used first. query: only chats whose title or messages contain it.
+  getConversations(query = ''): Observable<ConversationInfo[]> {
+    const options = query ? { params: { q: query } } : {};
+    return this.http.get<ConversationInfo[]>('/api/conversations', options);
+  }
+
+  renameConversation(id: number, title: string): Observable<void> {
+    return this.http.patch<void>(`/api/conversations/${id}`, { title });
+  }
+
+  // Deletes the chat for good (its messages too); facts ALICE saved are kept.
+  deleteConversation(id: number): Observable<void> {
+    return this.http.delete<void>(`/api/conversations/${id}`);
   }
 
   // All messages of one chat, to show it again (e.g. after a page reload).
