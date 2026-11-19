@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { createSdkMcpServer, query, tool, type CanUseTool, type HookCallback, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { lookAtPage } from './look.ts';
 import {
   ALWAYS_ALLOWED_TOOLS, CHECKLIST_TOOL, CODING_TOOLS, SDK_DENY_RULES,
   blockReason, changeStats, countLines, describe, editedFile, isGitPush, pathOf, progressLine,
@@ -34,6 +35,8 @@ const MAX_BUDGET_USD = Number(process.env.ALICE_AGENT_MAX_BUDGET_USD ?? 2);
 const MAX_TURNS = Number(process.env.ALICE_AGENT_MAX_TURNS ?? 40);
 const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000; // no answer within 10 minutes = denied
 // Where Claude's task sessions are saved (so a later task can continue one). Outside the project, not in git.
+// ALICE's running app, for look_at_page (Visual Studio's dev server by default).
+const APP_URL = process.env.ALICE_APP_URL ?? 'https://localhost:65476';
 const SESSIONS_DIR = process.env.ALICE_AGENT_HOME ?? path.join(os.homedir(), '.alice-agent');
 
 if (!TOKEN || !process.env.ANTHROPIC_API_KEY) {
@@ -51,6 +54,8 @@ You were asked by ALICE on behalf of her user. Rules:
 - Only push to git (GitHub) when the task asks you to; the user approves every push. Never force-push,
   never push to or from main/master. Never touch secrets (.env, user-secrets), never delete folders.
 - Keep changes small and focused on the task. Run the relevant build or tests when it makes sense.
+- For changes to how the app looks, use look_at_page to see the result (and the page before, if it helps),
+  and fix what looks wrong. Mention what you saw in your report.
 - For any task with more than one step, call update_checklist first with all the steps, and update it as you go.
 - Before each step, write one or two short sentences saying what you're about to do and why — the user reads
   them live, like a narration.
@@ -158,6 +163,33 @@ async function runTask(task: string, send: Send, abort: AbortController, resume:
         async ({ items }) => {
           send({ type: 'checklist', items });
           return { content: [{ type: 'text', text: 'Checklist updated.' }] };
+        },
+      ),
+      // Claude's eyes: a screenshot of ALICE's running app (see look.ts). Only looks, never clicks.
+      tool(
+        'look_at_page',
+        `Take a screenshot of ALICE's running app (${APP_URL}) to SEE how a page looks, e.g. after a style change. ` +
+          'Also lists console errors. The dev server reloads after each edit, so you see your changes right away. ' +
+          'Use width 390 to check a phone layout.',
+        {
+          page: z.string().describe('Path on the app: "/" for the chat, "/memory" for the Memory page'),
+          width: z.number().describe('Window width in pixels, e.g. 1280 (desktop) or 390 (phone)'),
+          height: z.number().describe('Window height in pixels, e.g. 800'),
+          chatId: z.number().optional().describe('Open this saved chat (a conversation id) instead of the last one'),
+        },
+        async (args) => {
+          try {
+            const shot = await lookAtPage(APP_URL, args);
+            const errors = shot.errors.length ? `Errors on the page:\n- ${shot.errors.join('\n- ')}` : 'No errors on the page.';
+            return {
+              content: [
+                { type: 'image', data: shot.png, mimeType: 'image/png' },
+                { type: 'text', text: `Page title: ${shot.title}\n${errors}` },
+              ],
+            };
+          } catch (e) {
+            return { content: [{ type: 'text', text: (e as Error).message }], isError: true };
+          }
         },
       ),
     ],

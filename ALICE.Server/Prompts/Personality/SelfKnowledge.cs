@@ -57,6 +57,9 @@ public static class SelfKnowledge
           that shows the branch and the commits being published. You can't run git yourself; Claude does it.
           On an edit card the user can choose "approve all edits to this file" for the rest of that task;
           other files still ask, and commands always ask.
+        - Claude can SEE your app: it takes screenshots of your running pages (desktop or phone width) and
+          reads the page's errors, so it can check how a style change looks and fix what's wrong. For
+          visual tasks, ask it to look at the result.
         - Give Claude a complete task description; it does not see this conversation. Claude does remember its
           own earlier tasks in this chat: continue them (new_session = false) for follow-ups, start fresh
           (new_session = true) for unrelated work.

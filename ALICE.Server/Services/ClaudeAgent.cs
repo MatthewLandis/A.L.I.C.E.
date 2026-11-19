@@ -22,6 +22,7 @@ public class AgentSettings
     public string Model { get; set; } = "claude-opus-5-5";
     public decimal MaxBudgetUsd { get; set; } = 10m;  // per task; Claude stops if it would spend more
     public int MaxTurns { get; set; } = 40;
+    public string AppUrl { get; set; } = "https://localhost:65476"; // the running app Claude can screenshot
 
     // A new random secret every time the server starts: only ALICE's server can talk to the worker.
     public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
@@ -60,6 +61,7 @@ public class AgentWorkerHost(AgentSettings settings, IConfiguration config, IWeb
             start.Environment["ALICE_AGENT_MODEL"] = settings.Model;
             start.Environment["ALICE_AGENT_MAX_BUDGET_USD"] = settings.MaxBudgetUsd.ToString(System.Globalization.CultureInfo.InvariantCulture);
             start.Environment["ALICE_AGENT_MAX_TURNS"] = settings.MaxTurns.ToString();
+            start.Environment["ALICE_APP_URL"] = settings.AppUrl;
             // The worker watches this process and exits if it disappears (even if killed without warning).
             start.Environment["ALICE_PARENT_PID"] = Environment.ProcessId.ToString();
 

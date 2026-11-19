@@ -40,9 +40,10 @@ export const CODING_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'P
 
 // Our own checklist tool (see server.ts), as Claude sees its name.
 export const CHECKLIST_TOOL = 'mcp__alice__update_checklist';
+export const LOOK_TOOL = 'mcp__alice__look_at_page'; // screenshot of ALICE's own page (see look.ts)
 
 // Tools that only look around (or update the checklist): allowed without asking.
-export const ALWAYS_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep', CHECKLIST_TOOL];
+export const ALWAYS_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep', CHECKLIST_TOOL, LOOK_TOOL];
 
 // ---------- "+21 −1": how many lines a file change adds and removes ----------
 
@@ -150,6 +151,10 @@ export function describe(toolName: string, input: Record<string, unknown>, works
 
 // One line describing what Claude is doing, for the progress list in the chat.
 export function progressLine(toolName: string, input: Record<string, unknown>, workspace: string): string {
+  if (toolName === LOOK_TOOL) {
+    const chat = input['chatId'] !== undefined ? `, chat ${input['chatId']}` : '';
+    return `Looking at the page ${String(input['page'] ?? '/')} (${input['width']}×${input['height']}${chat})`;
+  }
   const file = pathOf(input);
   const where = file ? ' ' + (path.relative(workspace, path.resolve(workspace, file)) || '.') : '';
   if (toolName === 'Bash' || toolName === 'PowerShell') return `Running: ${String(input['command'] ?? '').slice(0, 120)}`;
