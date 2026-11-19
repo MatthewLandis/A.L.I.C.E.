@@ -9,8 +9,24 @@ export interface ChatMessage {
   text: string;
   time: Date;
   imageUrl?: string | null;    // ? = optional: only some messages have an image
+  attachments?: AttachmentView[]; // files you attached (only on your messages)
   work?: WorkItem[];           // everything Claude showed while working, in order (see agent-work.ts)
   checklist?: ChecklistItem[]; // Claude's plan: ✔ completed, ◌ in_progress, ○ pending
+}
+
+// An attachment shown in the chat. url: a "data:" URL right after sending, or /api/attachments/{id} later.
+export interface AttachmentView {
+  name: string;
+  contentType: string;
+  url: string;
+}
+
+// A file you've added but not sent yet (shown as a preview above the message box).
+export interface PendingAttachment {
+  name: string;
+  contentType: string;
+  base64: string;   // the file's bytes as text, the way JSON can carry them
+  dataUrl: string;  // "data:image/png;base64,…" — used for the preview and the sent message
 }
 
 // One thing in Claude's work timeline.
@@ -42,6 +58,7 @@ export interface ChatRequest {
   requestId: string;   // random Id: if the same request arrives twice, the server answers it only once
   temporary: boolean;  // true = nothing is saved and memory can't change
   history?: { role: 'user' | 'alice'; text: string }[]; // only for temporary chats
+  attachments?: { name: string; contentType: string; base64: string }[];
 }
 
 // One event from /api/chat/stream.
@@ -75,6 +92,7 @@ export interface StoredMessage {
   createdAt: string;
   imageUrl: string | null;
   agentLog?: AgentEvent[] | null; // Claude's work events for this reply, if Claude was used
+  attachments?: AttachmentView[];  // files you attached to this message
 }
 
 // One fact on the Memory page.

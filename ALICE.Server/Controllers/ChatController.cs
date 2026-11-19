@@ -11,9 +11,10 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
 {
     // POST /api/chat → waits for the whole reply, then returns it as JSON.
     [HttpPost]
+    [RequestSizeLimit(MaxRequestBytes)]
     public async Task<ActionResult<ChatResponse>> Post(ChatRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.Message))
+        if (IsEmpty(request))
             return BadRequest("Message is required.");
         try
         {
@@ -23,7 +24,18 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
         {
             return NotFound(ex.Message);
         }
+        catch (AttachmentRejectedException ex)
+        {
+            return BadRequest(ex.Message);
+        }
     }
+
+    // Room for 5 attachments of up to 20 MB each (base64 text is about a third bigger than the file).
+    private const long MaxRequestBytes = 150L * 1024 * 1024;
+
+    // A message needs some text OR at least one attachment (e.g. just a screenshot).
+    private static bool IsEmpty(ChatRequest request) =>
+        string.IsNullOrWhiteSpace(request.Message) && (request.Attachments?.Count ?? 0) == 0;
 
     // POST /api/chat/stream → sends ALICE's reply piece by piece as it's written ("server-sent events").
     // The response is a stream of lines like:
@@ -37,12 +49,13 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
     // or, if something went wrong:
     //   data: {"type":"error","message":"..."}
     [HttpPost("stream")]
+    [RequestSizeLimit(MaxRequestBytes)]
     public async Task Stream(ChatRequest request)
     {
         Response.ContentType = "text/event-stream";
         Response.Headers.CacheControl = "no-cache";
 
-        if (string.IsNullOrWhiteSpace(request.Message))
+        if (IsEmpty(request))
         {
             await Send(new { type = "error", message = "Message is required." });
             return;
@@ -60,6 +73,10 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
         catch (ConversationNotFoundException ex)
         {
             await Send(new { type = "error", message = ex.Message });
+        }
+        catch (AttachmentRejectedException ex)
+        {
+            await Send(new { type = "error", message = ex.Message });   // e.g. "… is too big"
         }
         catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
         {

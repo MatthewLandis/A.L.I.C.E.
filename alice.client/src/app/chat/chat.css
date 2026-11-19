@@ -363,7 +363,7 @@ form {
   align-items: flex-end; /* as the box grows, the send button stays at the bottom-right */
   gap: 8px;
   margin-bottom: 16px;
-  padding: 6px 6px 6px 18px;
+  padding: 6px; /* the 📎 button now sits at the left edge */
   border: 1px solid var(--border);
   border-radius: 24px;
   background: var(--surface);
@@ -417,6 +417,94 @@ form button.stop::before {
 form button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* ---- Attachments ---- */
+
+/* The 📎 button: a plain round button, not the accent-colored Send arrow. */
+form button.attach {
+  background: none;
+  color: inherit;
+  font-size: 1.1rem; /* show the 📎 itself */
+}
+
+form button.attach::before {
+  content: none; /* no "↑" */
+}
+
+form button.attach:hover {
+  background: var(--surface-strong);
+}
+
+/* Files waiting to be sent: a row of previews above the message box. */
+.pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 728px;
+  width: calc(100% - 32px);
+  margin: 0 auto 8px;
+}
+
+.pending-item {
+  position: relative; /* so the × can sit on its corner */
+}
+
+.pending .remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.attach-error {
+  margin: 0;
+  color: var(--red);
+  font-size: 0.85rem;
+}
+
+/* Small pictures of attached images (in the previews and in your sent messages). */
+.thumb {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: cover; /* crop to a square instead of squashing */
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* A non-image file: its name in a rounded box. */
+.file-chip {
+  display: inline-block;
+  max-width: 220px;
+  padding: 6px 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font-size: 0.85rem;
+  text-decoration: none;
+  text-overflow: ellipsis; /* long names end in "…" */
+  white-space: nowrap;
+}
+
+/* In a sent message: the attachments line up on the right, above the bubble. */
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 4px;
 }
 
 /* ---- Phones ---- */

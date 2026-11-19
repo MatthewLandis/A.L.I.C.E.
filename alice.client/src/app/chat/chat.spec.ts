@@ -311,6 +311,84 @@ describe('Chat', () => {
     expect(chat.messages()[1].text).toBe('*(stopped)*');
   });
 
+  // ---- Attachments ----
+
+  const png = () => new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' });
+
+  it('attaches files, sends them with the message, and shows them in your bubble', async () => {
+    const chat = create();
+    await chat.addFiles([png(), new File(['hello'], 'notes.txt', { type: 'text/plain' })]);
+    expect(chat.pending().map((p) => p.name)).toEqual(['shot.png', 'notes.txt']);
+
+    chat.draft.set('What is this?');
+    chat.send();
+
+    expect(fake.requests[0].attachments).toEqual([
+      { name: 'shot.png', contentType: 'image/png', base64: 'iVBORw==' },
+      { name: 'notes.txt', contentType: 'text/plain', base64: 'aGVsbG8=' }, // "hello"
+    ]);
+    expect(chat.messages()[0].attachments?.[0].url).toBe('data:image/png;base64,iVBORw==');
+    expect(chat.pending()).toEqual([]); // the previews are cleared
+  });
+
+  it('can send just a file, with no text', async () => {
+    const chat = create();
+    await chat.addFiles([png()]);
+    chat.send();
+    expect(fake.requests[0]).toMatchObject({ message: '' });
+    expect(fake.requests[0].attachments?.length).toBe(1);
+  });
+
+  it('removes a waiting file with ×', async () => {
+    const chat = create();
+    await chat.addFiles([png(), new File(['x'], 'a.md', { type: '' })]);
+    chat.removeAttachment(0);
+    expect(chat.pending().map((p) => p.name)).toEqual(['a.md']);
+  });
+
+  it('refuses files that are too big, the wrong kind, or too many', async () => {
+    const chat = create();
+    const big = new File([new Uint8Array(11 * 1024 * 1024)], 'big.png', { type: 'image/png' });
+    await chat.addFiles([big]);
+    expect(chat.attachError()).toContain('too big');
+
+    await chat.addFiles([new File(['x'], 'setup.exe', { type: 'application/x-msdownload' })]);
+    expect(chat.attachError()).toContain("can't be attached");
+
+    await chat.addFiles([png(), png(), png(), png(), png(), png()]);
+    expect(chat.pending().length).toBe(5);
+    expect(chat.attachError()).toContain('at most 5');
+  });
+
+  it('pasting a screenshot attaches it; pasting text pastes normally', async () => {
+    const chat = create();
+    // The test browser has no real clipboard, so make a pretend paste event holding these files.
+    const paste = (files: File[]) => {
+      const event = new Event('paste', { cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(event, 'clipboardData', { value: { files } });
+      return event;
+    };
+
+    const pasteFile = paste([png()]);
+    chat.onPaste(pasteFile);
+    expect(pasteFile.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(chat.pending().length).toBe(1));
+
+    const pasteText = paste([]); // text only: no files
+    chat.onPaste(pasteText);
+    expect(pasteText.defaultPrevented).toBe(false);
+  });
+
+  it('reopened chats show your attachments', () => {
+    localStorage.setItem('alice.conversationId', '12');
+    fake.storedMessages = [{
+      role: 'user', text: 'Look', createdAt: '2026-11-18T10:00:00Z', imageUrl: null,
+      attachments: [{ name: 'shot.png', contentType: 'image/png', url: '/api/attachments/3' }],
+    }];
+    const chat = create();
+    expect(chat.messages()[0].attachments?.[0].url).toBe('/api/attachments/3');
+  });
+
   it('ignores blank messages', () => {
     const chat = create();
     chat.draft.set('   ');

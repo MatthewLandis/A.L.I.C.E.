@@ -10,6 +10,7 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<Memory> Memories => Set<Memory>();
     public DbSet<Image> Images => Set<Image>();
+    public DbSet<Attachment> Attachments => Set<Attachment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -19,6 +20,13 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
             .HasOne(m => m.Image)
             .WithOne(i => i.Message)
             .HasForeignKey<Image>(i => i.MessageId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Your attachments belong to your message; deleting the message (or chat) deletes them.
+        modelBuilder.Entity<Attachment>()
+            .HasOne(a => a.Message)
+            .WithMany(m => m.Attachments)
+            .HasForeignKey(a => a.MessageId)
             .OnDelete(DeleteBehavior.Cascade);
 
         // A fact remembers which message it came from. If that message is deleted,

@@ -24,6 +24,39 @@ namespace ALICE.Server.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ALICE.Server.Data.Attachment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("MessageId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId");
+
+                    b.ToTable("Attachments");
+                });
+
             modelBuilder.Entity("ALICE.Server.Data.Conversation", b =>
                 {
                     b.Property<int>("Id")
@@ -174,6 +207,17 @@ namespace ALICE.Server.Migrations
                     b.ToTable("Messages");
                 });
 
+            modelBuilder.Entity("ALICE.Server.Data.Attachment", b =>
+                {
+                    b.HasOne("ALICE.Server.Data.Message", "Message")
+                        .WithMany("Attachments")
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Message");
+                });
+
             modelBuilder.Entity("ALICE.Server.Data.Image", b =>
                 {
                     b.HasOne("ALICE.Server.Data.Message", "Message")
@@ -213,6 +257,8 @@ namespace ALICE.Server.Migrations
 
             modelBuilder.Entity("ALICE.Server.Data.Message", b =>
                 {
+                    b.Navigation("Attachments");
+
                     b.Navigation("Image");
                 });
 #pragma warning restore 612, 618

@@ -8,7 +8,10 @@ namespace ALICE.Server.Controllers;
 // What Angular gets back when it lists chats or reopens one.
 public record ConversationInfo(int Id, string Title, DateTime CreatedAt);
 // AgentLog: Claude's work events for this reply (a JSON list), or null.
-public record StoredMessage(string Role, string Text, DateTime CreatedAt, string? ImageUrl, JsonElement? AgentLog);
+// Attachments: the files you attached to this message (empty list if none).
+public record StoredMessage(string Role, string Text, DateTime CreatedAt, string? ImageUrl, JsonElement? AgentLog,
+    List<AttachmentInfo> Attachments);
+public record AttachmentInfo(string Name, string ContentType, string Url);
 
 // Lets Angular show past chats and reopen one after a page reload.
 [ApiController]
@@ -36,7 +39,12 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
         var rows = await db.Messages
             .Where(m => m.ConversationId == id && (m.Role == "user" || m.Role == "alice"))
             .OrderBy(m => m.Id)
-            .Select(m => new { m.Role, m.Text, m.CreatedAt, ImageId = m.Image != null ? (int?)m.Image.Id : null, m.AgentLog })
+            .Select(m => new
+            {
+                m.Role, m.Text, m.CreatedAt, ImageId = m.Image != null ? (int?)m.Image.Id : null, m.AgentLog,
+                // just names and ids, not the file bytes
+                Files = m.Attachments.OrderBy(a => a.Id).Select(a => new { a.Id, a.FileName, a.ContentType }).ToList(),
+            })
             .ToListAsync();
 
         return rows.Select(m => new StoredMessage(
@@ -44,7 +52,8 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
                 m.Text,
                 m.CreatedAt,
                 m.ImageId is int imageId ? "/api/images/" + imageId : null,
-                m.AgentLog is null ? null : JsonDocument.Parse(m.AgentLog).RootElement.Clone()))
+                m.AgentLog is null ? null : JsonDocument.Parse(m.AgentLog).RootElement.Clone(),
+                m.Files.Select(f => new AttachmentInfo(f.FileName, f.ContentType, "/api/attachments/" + f.Id)).ToList()))
             .ToList();
     }
 }

@@ -13,12 +13,17 @@ namespace ALICE.Server.Services;
 // - RequestId: a random Id per message, so a retried request isn't processed twice.
 // - Temporary: true = nothing is saved and memory can't change; then History carries the chat so far
 //   (because the server keeps nothing for temporary chats).
+// - Attachments: files you attached (screenshots, PDFs, code files), as base64 text.
 public record ChatRequest(
     int? ConversationId,
     string Message,
     string? RequestId = null,
     bool Temporary = false,
-    List<HistoryItem>? History = null);
+    List<HistoryItem>? History = null,
+    List<AttachmentUpload>? Attachments = null);
+
+// Thrown when an attachment isn't allowed (wrong type, too big, too many); the message says why.
+public class AttachmentRejectedException(string reason) : Exception(reason);
 
 public record HistoryItem(string Role, string Text);
 
@@ -34,7 +39,7 @@ public class ConversationNotFoundException(int id) : Exception($"Conversation {i
 public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
     ConversationLocks locks, IEmbedder embedder, ClaudeAgentClient claude, ApprovalBroker approvals,
-    ILogger<ChatPipeline> logger)
+    IWebHostEnvironment env, ILogger<ChatPipeline> logger)
 {
     // Temporary chats only send this many earlier messages from the browser.
     private const int MaxTemporaryHistory = 20;
@@ -74,9 +79,10 @@ public class ChatPipeline(
     {
         this.onEvent = onEvent;
         this.cancel = cancel;
+        List<Attachment> uploads = DecodeAttachments(request.Attachments);   // checked before anything is saved
 
         if (request.Temporary)
-            return await HandleTemporary(request, onDelta);
+            return await HandleTemporary(request, uploads, onDelta);
 
         // 0. Retry protection: has this exact request (same RequestId) been seen before?
         Message? earlier = request.RequestId is null ? null
@@ -90,7 +96,7 @@ public class ChatPipeline(
             conversation = await db.Conversations.FindAsync(id) ?? throw new ConversationNotFoundException(id);
         else
         {
-            conversation = new Conversation { Title = MakeTitle(request.Message) };
+            conversation = new Conversation { Title = MakeTitle(request.Message.Length > 0 ? request.Message : uploads[0].FileName) };
             db.Conversations.Add(conversation);
             await db.SaveChangesAsync();
         }
@@ -117,9 +123,11 @@ public class ChatPipeline(
                 userMessage = new Message
                 {
                     ConversationId = conversation.Id, Role = "user", Text = request.Message, RequestId = request.RequestId,
+                    Attachments = uploads,
                 };
                 db.Messages.Add(userMessage);
                 await db.SaveChangesAsync();
+                SaveForClaude(uploads);   // copies Claude can open (see UploadsFolder)
             }
 
             memory.ConversationId = conversation.Id;
@@ -141,6 +149,16 @@ public class ChatPipeline(
                 .Select(i => i.MessageId)
                 .ToListAsync();
 
+            // Your attachments in the recent messages. Only the newest few messages send the files themselves
+            // (pictures and documents cost tokens every time); older ones just mention them by name.
+            var recentIds = recent.Select(m => m.Id).ToList();
+            var withContent = recent.TakeLast(AttachmentsSentForLast).Select(m => m.Id).ToList();
+            var files = await db.Attachments.Where(a => withContent.Contains(a.MessageId)).ToListAsync();
+            var olderFiles = await db.Attachments
+                .Where(a => recentIds.Contains(a.MessageId) && !withContent.Contains(a.MessageId))
+                .Select(a => new Attachment { Id = a.Id, MessageId = a.MessageId, FileName = a.FileName, ContentType = a.ContentType })
+                .ToListAsync();   // (no file bytes loaded)
+
             List<ResponseItem> input =
             [
                 ResponseItem.CreateUserMessageItem(ReferenceData.Build(MemoryTools.Describe(memories), conversation.Summary)),
@@ -152,7 +170,10 @@ public class ChatPipeline(
                 else if (m.Role == "alice" || m.Role == "memory")
                     input.Add(ResponseItem.CreateAssistantMessageItem(m.Text));   // her replies and her own memory notes
                 else
-                    input.Add(ResponseItem.CreateUserMessageItem(m.Text));
+                    input.Add(UserItem(m.Text,
+                        files.Where(f => f.MessageId == m.Id).ToList(),
+                        olderFiles.Where(f => f.MessageId == m.Id).ToList(),
+                        canUseClaude: true));
             }
 
             // 5. Ask OpenAI. Tools run along the way.
@@ -195,7 +216,7 @@ public class ChatPipeline(
     }
 
     // A temporary chat: ALICE can read her facts and search, but nothing is written to the database.
-    private async Task<ChatResponse> HandleTemporary(ChatRequest request, Func<string, Task>? onDelta)
+    private async Task<ChatResponse> HandleTemporary(ChatRequest request, List<Attachment> uploads, Func<string, Task>? onDelta)
     {
         var memories = await db.Memories.OrderBy(m => m.Id).ToListAsync();
         List<ResponseItem> input =
@@ -209,7 +230,7 @@ public class ChatPipeline(
             else
                 input.Add(ResponseItem.CreateUserMessageItem(item.Text));
         }
-        input.Add(ResponseItem.CreateUserMessageItem(request.Message));
+        input.Add(UserItem(request.Message, uploads, [], canUseClaude: false));   // attachments: this message only, never saved
 
         string reply = await AskAliceOrStopped(Instructions + "\n\n" + TemporaryNote, input, memoryTools: false, onDelta);
         ai.LogUsage(ai.EstimateCost(webSearches, newImage is null ? 0 : 1));
@@ -381,6 +402,81 @@ public class ChatPipeline(
     }
 
     // Sends a Claude event to the chat right now, and keeps it to save with the reply.
+    // ---------- attachments ----------
+
+    // Messages from the newest this-many that send their attached files to OpenAI (older ones: names only).
+    private const int AttachmentsSentForLast = 6;
+
+    // Where copies of your attachments are saved so Claude can open them (inside the ALICE folder, not in git).
+    public const string UploadsFolder = ".alice-uploads";
+
+    private string UploadPath(Attachment a) => Path.Combine(UploadsFolder, $"{a.Id}-{AttachmentRules.SafeFileName(a.FileName)}");
+
+    // Turns the browser's base64 text into attachments, after checking type, size and count.
+    private static List<Attachment> DecodeAttachments(List<AttachmentUpload>? uploads)
+    {
+        if (uploads is null || uploads.Count == 0)
+            return [];
+        var decoded = new List<Attachment>();
+        foreach (AttachmentUpload u in uploads)
+        {
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(u.Base64); }
+            catch (FormatException) { throw new AttachmentRejectedException($"\"{u.Name}\" couldn't be read."); }
+            decoded.Add(new Attachment { FileName = u.Name, ContentType = u.ContentType, Data = bytes });
+        }
+        string? problem = AttachmentRules.Check(decoded.Select(a => (a.FileName, a.ContentType, a.Data.Length)).ToList());
+        return problem is null ? decoded : throw new AttachmentRejectedException(problem);
+    }
+
+    // Writes copies to <ALICE>/.alice-uploads/ so ALICE can point Claude at them ("make it look like this").
+    private void SaveForClaude(List<Attachment> uploads)
+    {
+        if (uploads.Count == 0) return;
+        string folder = Path.Combine(Workspace, UploadsFolder);
+        Directory.CreateDirectory(folder);
+        foreach (Attachment a in uploads)
+            File.WriteAllBytes(Path.Combine(Workspace, UploadPath(a)), a.Data);
+    }
+
+    // One of your messages as OpenAI input: the text, plus each attachment the way ALICE can read it.
+    // files = sent in full; mentioned = older attachments, named only.
+    private ResponseItem UserItem(string text, List<Attachment> files, List<Attachment> mentioned, bool canUseClaude)
+    {
+        if (files.Count == 0 && mentioned.Count == 0)
+            return ResponseItem.CreateUserMessageItem(text);
+
+        var parts = new List<ResponseContentPart>();
+        var notes = new List<string>();
+        foreach (Attachment a in files)
+        {
+            notes.Add(canUseClaude && a.Id > 0
+                ? $"[Attached: {a.FileName} — saved for Claude at {UploadPath(a).Replace('\\', '/')}]"
+                : $"[Attached: {a.FileName}]");
+            switch (AttachmentRules.KindOf(a.FileName, a.ContentType))
+            {
+                case AttachmentKind.Image:
+                    parts.Add(ResponseContentPart.CreateInputImagePart(BinaryData.FromBytes(a.Data, a.ContentType), null));
+                    break;
+                case AttachmentKind.Pdf:
+                    parts.Add(ResponseContentPart.CreateInputFilePart(BinaryData.FromBytes(a.Data), "application/pdf", a.FileName));
+                    break;
+                case AttachmentKind.Text:
+                    parts.Add(ResponseContentPart.CreateInputTextPart(
+                        $"--- {a.FileName} ---\n{System.Text.Encoding.UTF8.GetString(a.Data)}\n--- end of {a.FileName} ---"));
+                    break;
+            }
+        }
+        foreach (Attachment a in mentioned)
+            notes.Add($"[Earlier attachment: {a.FileName} (no longer shown){(canUseClaude ? $"; saved for Claude at {UploadPath(a).Replace('\\', '/')}" : "")}]");
+
+        parts.Insert(0, ResponseContentPart.CreateInputTextPart(string.Join("\n", notes) + (text.Length > 0 ? "\n\n" + text : "")));
+        return ResponseItem.CreateUserMessageItem(parts);
+    }
+
+    // The ALICE repository folder (ALICE.Server's parent).
+    private string Workspace => Path.GetFullPath(Path.Combine(env.ContentRootPath, ".."));
+
     // Asks ALICE; if you press Stop (the browser closes the connection), everything in progress is
     // cancelled — OpenAI's request and any Claude task — and the reply becomes what was written so far.
     private async Task<string> AskAliceOrStopped(string instructions, List<ResponseItem> input, bool memoryTools,

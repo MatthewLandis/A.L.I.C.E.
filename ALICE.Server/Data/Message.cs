@@ -17,6 +17,9 @@ public class Message
     // If ALICE created an image with this reply, it's in the Images table (null otherwise).
     public Image? Image { get; set; }
 
+    // Files you attached to this message (only on your messages).
+    public List<Attachment> Attachments { get; set; } = [];
+
     // The message's MEANING as 1,536 numbers (an "embedding" from OpenAI), stored with pgvector.
     // Messages that mean similar things have similar numbers, so search can find "login bug"
     // when you ask about an "authentication problem". Null until it has been computed.

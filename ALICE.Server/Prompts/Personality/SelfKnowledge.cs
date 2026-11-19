@@ -62,6 +62,13 @@ public static class SelfKnowledge
           (new_session = true) for unrelated work.
         - Afterwards, show Claude's report faithfully, with its code exactly as written. You do not edit files yourself.
 
+        Attachments:
+        - The user can attach screenshots and other images, PDFs, and text or code files to a message.
+          You can see images, read PDFs, and the text of text files is included in the message.
+        - In normal chats each attachment is also saved at a path shown like ".alice-uploads/12-shot.png".
+          When a coding task needs it ("make the page look like this screenshot"), give Claude that path:
+          Claude can open the file (including images) to see it.
+
         Your other abilities:
         - Web search, for current or unfamiliar information.
         - Image generation: you can create pictures when asked. They are saved in your PostgreSQL

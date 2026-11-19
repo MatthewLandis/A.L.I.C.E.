@@ -6,7 +6,8 @@ import { Subscription, defer, finalize, retry } from 'rxjs';
 import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { applyAgentEvent, groupWork, isAgentEvent, withApprovalState } from './agent-work';
-import { Approval, ChatMessage, ConversationInfo, StreamEvent } from '../interfaces/interfaces';
+import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
+import { Approval, ChatMessage, ConversationInfo, PendingAttachment, StreamEvent } from '../interfaces/interfaces';
 
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
 const SAVED_CHAT_KEY = 'alice.conversationId';
@@ -26,6 +27,9 @@ export class Chat {
   readonly conversationId = signal<number | null>(null); // set by the server after the first message
   readonly conversations = signal<ConversationInfo[]>([]); // past chats, newest first
   readonly temporary = signal(false); // true = nothing is saved, memory can't change
+  readonly pending = signal<PendingAttachment[]>([]); // files added but not sent yet
+  readonly attachError = signal('');                  // e.g. "too big"
+  readonly acceptedFiles = ACCEPTED_FILES;            // for the file picker
 
   // ---- The "Thinking… 12s" timer ----
   private readonly startedAt = signal<number | null>(null); // when you pressed Send (null = not waiting)
@@ -48,7 +52,8 @@ export class Chat {
 
   send() {
     const text = this.draft().trim();
-    if (!text || this.sending()) return;
+    const files = this.pending();
+    if ((!text && files.length === 0) || this.sending()) return; // need some text or an attachment
 
     const temporary = this.temporary();
     const isNewChat = this.conversationId() === null && !temporary;
@@ -59,6 +64,14 @@ export class Chat {
     const requestId = crypto.randomUUID();
 
     this.addMessage('user', text);
+    if (files.length > 0) {
+      // Show the attachments in your message right away (from memory; after a reload they come from the server).
+      const views = files.map(({ name, contentType, dataUrl }) => ({ name, contentType, url: dataUrl }));
+      this.updateMessage(this.messages().length - 1, { attachments: views });
+    }
+    const attachments = files.map(({ name, contentType, base64 }) => ({ name, contentType, base64 }));
+    this.pending.set([]);
+    this.attachError.set('');
     this.draft.set('');
     this.sending.set(true);
     this.startTimer();
@@ -69,7 +82,11 @@ export class Chat {
     // The subscription is kept so Stop can cancel it.
     this.current = defer(() => {
       this.updateMessage(index, { text: '' }); // start the reply over on a retry
-      return this.chat.stream({ conversationId: temporary ? null : this.conversationId(), message: text, requestId, temporary, history });
+      return this.chat.stream({
+        conversationId: temporary ? null : this.conversationId(),
+        message: text, requestId, temporary, history,
+        attachments: attachments.length > 0 ? attachments : undefined,
+      });
     })
       .pipe(
         retry({ count: 1, delay: 1000 }),
@@ -97,6 +114,47 @@ export class Chat {
   private stopTimer() {
     clearInterval(this.ticker);
     this.startedAt.set(null);
+  }
+
+  // ---- Attachments: 📎 button, paste (Ctrl+V), or drag and drop ----
+
+  // Reads the files and adds them to the previews above the message box (or says why one can't be added).
+  async addFiles(files: File[]) {
+    this.attachError.set('');
+    for (const file of files) {
+      const problem = rejectReason(file, this.pending().length);
+      if (problem) {
+        this.attachError.set(problem);
+        continue;
+      }
+      const attachment = await readFile(file);
+      this.pending.update((list) => [...list, attachment]);
+    }
+  }
+
+  removeAttachment(index: number) {
+    this.pending.update((list) => list.filter((_, i) => i !== index));
+  }
+
+  // The 📎 button's file picker.
+  onFilesPicked(input: HTMLInputElement) {
+    void this.addFiles(Array.from(input.files ?? []));
+    input.value = ''; // so picking the same file again still works
+  }
+
+  // Ctrl+V in the message box: if the clipboard holds a file (e.g. a screenshot), attach it.
+  // Plain text pastes normally.
+  onPaste(event: ClipboardEvent) {
+    const files = Array.from(event.clipboardData?.files ?? []);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void this.addFiles(files);
+  }
+
+  // Files dropped anywhere on the page.
+  onDrop(event: DragEvent) {
+    event.preventDefault(); // otherwise the browser opens the file itself
+    void this.addFiles(Array.from(event.dataTransfer?.files ?? []));
   }
 
   // Stop button (or Esc): cancel the reply that's in progress.
@@ -171,6 +229,7 @@ export class Chat {
             role: m.role,
             text: m.text,
             imageUrl: m.imageUrl,
+            attachments: m.attachments?.length ? m.attachments : undefined,
             time: new Date(m.createdAt), // the server sends the date as text; turn it back into a Date
           };
           // Replay Claude's saved events, so its work looks the same as when it happened.
