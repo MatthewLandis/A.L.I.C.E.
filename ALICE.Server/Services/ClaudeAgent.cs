@@ -87,7 +87,8 @@ public class AgentWorkerHost(AgentSettings settings, IConfiguration config, IWeb
 }
 
 // The final report when Claude finishes a task.
-public record AgentResult(string Report, bool IsError, decimal CostUsd, int Turns);
+// SessionId: Claude's session for this task, to continue it next time.
+public record AgentResult(string Report, bool IsError, decimal CostUsd, int Turns, string? SessionId);
 
 public class ClaudeAgentClient(AgentSettings settings, IHttpClientFactory httpFactory)
 {
@@ -101,10 +102,10 @@ public class ClaudeAgentClient(AgentSettings settings, IHttpClientFactory httpFa
     }
 
     // Runs one task. Every event from the worker (progress, approval, approval_done) is passed to onEvent;
-    // the final "done" event becomes the returned result.
-    public async Task<AgentResult> RunTask(string task, Func<JsonElement, Task> onEvent, CancellationToken cancel)
+    // the final "done" event becomes the returned result. resume = an earlier task's session to continue.
+    public async Task<AgentResult> RunTask(string task, string? resume, Func<JsonElement, Task> onEvent, CancellationToken cancel)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/tasks") { Content = JsonContent.Create(new { task }) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/tasks") { Content = JsonContent.Create(new { task, resume }) };
         using HttpResponseMessage response = await Http().SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
         response.EnsureSuccessStatusCode();
 
@@ -121,7 +122,8 @@ public class ClaudeAgentClient(AgentSettings settings, IHttpClientFactory httpFa
                         e.GetProperty("report").GetString() ?? "",
                         e.GetProperty("isError").GetBoolean(),
                         e.GetProperty("costUsd").GetDecimal(),
-                        e.GetProperty("turns").GetInt32());
+                        e.GetProperty("turns").GetInt32(),
+                        e.TryGetProperty("sessionId", out var s) ? s.GetString() : null);
                 case "error":
                     throw new InvalidOperationException("Claude failed: " + e.GetProperty("message").GetString());
                 default:

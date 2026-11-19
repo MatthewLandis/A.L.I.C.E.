@@ -16,7 +16,8 @@ public static class ClaudeTools
             "Hand a coding task on the A.L.I.C.E. project (this app's own code) to Claude, a coding agent that can " +
             "read the project's files, edit them, and run commands such as builds and tests. Use it when the user asks " +
             "you to write, change, fix, or investigate ALICE's code. Not for general questions or other projects. " +
-            "Describe the task completely and specifically (Claude doesn't see this conversation). " +
+            "Describe the task completely and specifically (Claude doesn't see this conversation, only its own " +
+            "earlier tasks in this chat when you continue them with new_session = false). " +
             "Send one job as ONE call with all its steps, not one call per step: each call is a separate task " +
             "that the user has to approve again. " +
             "The user is asked to approve the task before it starts, and approves every edit and command. " +
@@ -28,9 +29,13 @@ public static class ClaudeTools
                 "task": {
                   "type": "string",
                   "description": "The complete task for Claude, e.g. \"In alice.client, add a Clear button to the chat page that empties the message list.\""
+                },
+                "new_session": {
+                  "type": "boolean",
+                  "description": "false = continue Claude's previous task in this chat (Claude remembers what it did; use for follow-ups like \"make it less round\"). true = start fresh (an unrelated task)."
                 }
               },
-              "required": ["task"],
+              "required": ["task", "new_session"],
               "additionalProperties": false
             }
             """));

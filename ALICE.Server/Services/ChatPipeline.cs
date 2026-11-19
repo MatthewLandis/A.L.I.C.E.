@@ -60,6 +60,7 @@ public class ChatPipeline(
 
     // Set by Handle: where live events go, and the "user left" signal (stops Claude too).
     private Func<object, Task>? onEvent;
+    private Conversation? currentConversation;   // the chat being answered (null in temporary chats)
     private CancellationToken cancel;
     private decimal claudeCost;   // what Claude tasks cost during this message (from the Agent SDK's estimate)
     private readonly List<JsonElement> agentLog = [];   // everything Claude showed, saved on the reply
@@ -95,6 +96,7 @@ public class ChatPipeline(
         // Only one message per conversation at a time (a second tab waits here).
         using (await locks.Acquire(conversation!.Id))
         {
+            currentConversation = conversation;   // ask_claude reads/saves this chat's Claude session
             // 2. Save the user's message, unless this is a retry.
             Message userMessage;
             if (earlier is not null)
@@ -332,6 +334,9 @@ public class ChatPipeline(
     {
         using JsonDocument json = JsonDocument.Parse(arguments);
         string task = (json.RootElement.GetProperty("task").GetString() ?? "").Trim();
+        // Continue this chat's previous Claude task unless ALICE asked for a fresh start.
+        bool newSession = json.RootElement.GetProperty("new_session").GetBoolean();
+        string? resume = newSession ? null : currentConversation?.ClaudeSessionId;
         if (task.Length == 0)
             return "No task was given.";
         if (onEvent is null)
@@ -351,8 +356,10 @@ public class ChatPipeline(
         // 2. Claude works. Its progress lines and approval cards are passed straight to the chat.
         try
         {
-            AgentResult result = await claude.RunTask(task, ShowAndRecord, cancel);
+            AgentResult result = await claude.RunTask(task, resume, ShowAndRecord, cancel);
             claudeCost += result.CostUsd;
+            if (currentConversation is not null && result.SessionId is not null)
+                currentConversation.ClaudeSessionId = result.SessionId;   // saved with the reply, for next time
             logger.LogInformation("Claude finished in {Turns} turn(s), about ${Cost:0.00}.", result.Turns, result.CostUsd);
 
             string report = result.Report.Length > 12_000 ? result.Report[..12_000] + "\n…(report cut short)" : result.Report;

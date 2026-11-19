@@ -13,6 +13,10 @@ public class Conversation
     // The Id of the last message included in Summary (0 = nothing summarized yet).
     public int SummarizedUpToId { get; set; }
 
+    // The Claude session of this chat's latest coding task, so a follow-up task can continue it
+    // ("make the bubbles less round" still knows what Claude just built). Null = none yet.
+    public string? ClaudeSessionId { get; set; }
+
     // All messages in this conversation.
     public List<Message> Messages { get; set; } = [];
 }

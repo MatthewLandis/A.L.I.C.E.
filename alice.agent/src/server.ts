@@ -8,12 +8,14 @@
 //   - each task has a dollar limit
 //
 // Endpoints (only reachable from this computer, and only with the secret token ALICE generates):
-//   POST /tasks            { task }       → streams events while Claude works (server-sent events)
+//   POST /tasks            { task, resume? } → streams events while Claude works (server-sent events);
+//                                              resume = an earlier task's sessionId to continue
 //   POST /approvals/:id    { approve, allEditsToFile? } → your answer to an approval card
 //   GET  /health
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import os from 'node:os';
 import { readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { createSdkMcpServer, query, tool, type CanUseTool, type HookCallback, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
@@ -31,6 +33,8 @@ const MODEL = process.env.ALICE_AGENT_MODEL ?? 'claude-opus-5-5';
 const MAX_BUDGET_USD = Number(process.env.ALICE_AGENT_MAX_BUDGET_USD ?? 2);
 const MAX_TURNS = Number(process.env.ALICE_AGENT_MAX_TURNS ?? 40);
 const APPROVAL_TIMEOUT_MS = 10 * 60 * 1000; // no answer within 10 minutes = denied
+// Where Claude's task sessions are saved (so a later task can continue one). Outside the project, not in git.
+const SESSIONS_DIR = process.env.ALICE_AGENT_HOME ?? path.join(os.homedir(), '.alice-agent');
 
 if (!TOKEN || !process.env.ANTHROPIC_API_KEY) {
   console.error('alice.agent: ALICE_AGENT_TOKEN and ANTHROPIC_API_KEY must be set (ALICE.Server sets them).');
@@ -87,7 +91,10 @@ function git(args: string): string | undefined {
 // ---------- running one task ----------
 type Send = (event: Record<string, unknown>) => void;
 
-async function runTask(task: string, send: Send, abort: AbortController): Promise<void> {
+// resume: an earlier session to continue (or undefined for a fresh start).
+// state.started becomes true once Claude has actually begun (used to decide whether a retry is safe).
+async function runTask(task: string, send: Send, abort: AbortController, resume: string | undefined,
+  state: { started: boolean }): Promise<void> {
   // 1. Hard safety check before EVERY tool call (runs even for allowed tools).
   const safetyHook: HookCallback = async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
@@ -196,6 +203,10 @@ async function runTask(task: string, send: Send, abort: AbortController): Promis
       maxTurns: MAX_TURNS,
       abortController: abort,
       systemPrompt: { type: 'preset', preset: 'claude_code', append: INSTRUCTIONS },
+      // Continue an earlier task's conversation, so Claude remembers what it did and why.
+      resume,
+      // Keep ALICE's Claude sessions in their own folder, apart from your personal Claude Code history.
+      env: { ...process.env, CLAUDE_CONFIG_DIR: SESSIONS_DIR },
     },
   });
 
@@ -204,6 +215,7 @@ async function runTask(task: string, send: Send, abort: AbortController): Promis
   let pendingText = '';
   for await (const message of run) {
     if (message.type === 'assistant') {
+      state.started = true;
       for (const block of message.message.content) {
         if (block.type === 'text' && block.text.trim()) {
           pendingText += (pendingText ? '\n\n' : '') + block.text.trim();
@@ -227,6 +239,7 @@ async function runTask(task: string, send: Send, abort: AbortController): Promis
         isError: message.is_error,
         costUsd: message.total_cost_usd,
         turns: message.num_turns,
+        sessionId: message.session_id, // ALICE stores this, to continue next time
       });
     }
   }
@@ -275,9 +288,21 @@ const server = http.createServer(async (req, res) => {
     const abort = new AbortController();
     res.on('close', () => abort.abort()); // ALICE disconnected (e.g. page closed): stop Claude
 
+    const resume = typeof body.resume === 'string' && /^[0-9a-f-]{36}$/i.test(body.resume) ? body.resume : undefined;
+    const state = { started: false };
     try {
-      send({ type: 'progress', text: `Claude (${MODEL}) started on the ALICE folder.` });
-      await runTask(task, send, abort);
+      send({ type: 'progress', text: resume
+        ? `Claude (${MODEL}) is continuing its previous session in this chat.`
+        : `Claude (${MODEL}) started on the ALICE folder.` });
+      try {
+        await runTask(task, send, abort, resume, state);
+      } catch (err) {
+        // The old session couldn't be loaded (e.g. its files were deleted). Start fresh — but only if
+        // nothing has happened yet, so no step is ever done twice.
+        if (!resume || state.started || abort.signal.aborted) throw err;
+        send({ type: 'progress', text: "Couldn't continue the previous session, so Claude is starting fresh." });
+        await runTask(task, send, abort, undefined, state);
+      }
     } catch (err) {
       send({ type: 'error', message: err instanceof Error ? err.message : String(err) });
     } finally {
