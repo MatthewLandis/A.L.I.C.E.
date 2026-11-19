@@ -113,6 +113,9 @@ namespace ALICE.Server.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AgentLog")
+                        .HasColumnType("jsonb");
+
                     b.Property<int?>("CachedTokens")
                         .HasColumnType("integer");
 

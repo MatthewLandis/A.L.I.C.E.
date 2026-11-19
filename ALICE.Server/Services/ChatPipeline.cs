@@ -62,6 +62,7 @@ public class ChatPipeline(
     private Func<object, Task>? onEvent;
     private CancellationToken cancel;
     private decimal claudeCost;   // what Claude tasks cost during this message (from the Agent SDK's estimate)
+    private readonly List<JsonElement> agentLog = [];   // everything Claude showed, saved on the reply
 
     // onDelta: receives each piece of ALICE's reply text (streaming).
     // onEvent: receives other live events for the chat, like Claude's progress and approval cards.
@@ -174,6 +175,7 @@ public class ChatPipeline(
                 ReasoningTokens = ai.ReasoningTokens,
                 ContextTokens = contextTokens,
                 CostUsd = cost,
+                AgentLog = agentLog.Count == 0 ? null : JsonSerializer.Serialize(agentLog),
             };
             db.Messages.Add(aliceMessage);
             await db.SaveChangesAsync();
@@ -340,16 +342,16 @@ public class ChatPipeline(
         // 1. Nothing happens until you approve the task itself. A web page or a stored message can't
         //    start Claude on its own: only your click on this card can.
         var (id, answer) = approvals.Ask(cancel);
-        await onEvent(new { type = "approval", id, title = "Let Claude work on ALICE's code?", detail = task });
+        await ShowAndRecord(JsonSerializer.SerializeToElement(new { type = "approval", id, title = "Let Claude work on ALICE's code?", detail = task }, WebJson));
         bool approved = await answer;
-        await onEvent(new { type = "approval_done", id, approved });
+        await ShowAndRecord(JsonSerializer.SerializeToElement(new { type = "approval_done", id, approved }, WebJson));
         if (!approved)
             return "The user declined to start this Claude task. Nothing was changed.";
 
         // 2. Claude works. Its progress lines and approval cards are passed straight to the chat.
         try
         {
-            AgentResult result = await claude.RunTask(task, e => onEvent(e), cancel);
+            AgentResult result = await claude.RunTask(task, ShowAndRecord, cancel);
             claudeCost += result.CostUsd;
             logger.LogInformation("Claude finished in {Turns} turn(s), about ${Cost:0.00}.", result.Turns, result.CostUsd);
 
@@ -363,6 +365,15 @@ public class ChatPipeline(
             return $"Claude's task failed: {ex.Message}";
         }
     }
+
+    // Sends a Claude event to the chat right now, and keeps it to save with the reply.
+    private Task ShowAndRecord(JsonElement e)
+    {
+        agentLog.Add(e);
+        return onEvent!(e);
+    }
+
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     private async Task EmbedNow(params Message[] messages)
     {

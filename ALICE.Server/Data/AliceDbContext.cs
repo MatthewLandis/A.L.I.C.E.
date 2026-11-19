@@ -33,6 +33,7 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
         modelBuilder.Entity<Message>().HasIndex(m => m.RequestId).IsUnique();
         modelBuilder.Entity<Message>().Property(m => m.RequestId).HasMaxLength(64);
         modelBuilder.Entity<Message>().Property(m => m.CostUsd).HasPrecision(12, 6);
+        modelBuilder.Entity<Message>().Property(m => m.AgentLog).HasColumnType("jsonb");
 
         if (Database.IsNpgsql())
         {

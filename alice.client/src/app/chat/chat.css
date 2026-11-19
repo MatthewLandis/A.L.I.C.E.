@@ -1,52 +1,409 @@
+/* Whole page: top bar, scrolling messages, input bar. */
 section {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 20px;
-  height: 100vh;
+  height: 100dvh;
 }
 
+/* ---- Top bar ---- */
 header {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
 }
 
 h1 {
-  font-size: 4rem;
-  color: red;
+  font-size: 1.1rem;
+  color: var(--title);
+  letter-spacing: 0.05em;
 }
 
-p {
-  font-style: italic;
+header p {
+  font-size: 0.75rem;
+  color: var(--text-faded);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-form {
+nav {
   display: flex;
-  gap: 10px;
-  width: 100%;
-  max-width: 600px;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
-input {
+nav button,
+nav select,
+nav a,
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 0.875rem;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+nav button:hover,
+nav select:hover,
+nav a:hover,
+.toggle:hover {
+  background: var(--surface);
+}
+
+/* Temporary chat: the checkbox drawn as a small switch. */
+.toggle input {
+  appearance: none;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--surface-strong);
+  position: relative;
+  cursor: pointer;
+}
+
+.toggle input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg);
+  transition: left 0.15s;
+}
+
+.toggle input:checked {
+  background: var(--accent);
+}
+
+.toggle input:checked::after {
+  left: 14px;
+}
+
+/* ---- Messages ---- */
+.messages {
   flex: 1;
-  padding: 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column-reverse; /* starts scrolled to the newest message */
+}
+
+.column,
+form {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-block: 24px;
+  margin-bottom: auto; /* short chats sit at the top */
+}
+
+/* ---- Welcome title on an empty chat ---- */
+.column.empty {
+  margin-block: auto; /* empty chat: center the column vertically instead of sitting at the top */
+}
+
+.welcome {
+  text-align: center;
+}
+
+.welcome h2 {
+  font-size: 3.5rem;
+  letter-spacing: 0.08em;
+  color: var(--title);
+}
+
+.welcome p {
+  margin-top: 4px;
+  font-style: italic;
+  color: var(--text-faded);
+}
+
+.notice {
+  align-self: center;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-faded);
+  font-size: 0.85rem;
+}
+
+article {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.user {
+  align-items: flex-end;
+}
+
+.bubble {
+  max-width: 80%;
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: var(--surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.time {
+  font-size: 0.75rem;
+  color: var(--text-faded);
+}
+
+/* Markdown inside .alice is styled in styles.css (innerHTML skips component styles). */
+.alice {
+  overflow-wrap: anywhere;
 }
 
 img {
   max-width: 400px;
   width: 100%;
+  border-radius: 12px;
 }
 
-/* Claude's approval cards: keep long code changes inside the card. */
+/* ---- Claude's work ---- */
+.checklist {
+  list-style: none;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 0.875rem;
+}
+
+.checklist .completed {
+  color: var(--text-faded);
+}
+
+.checklist .in_progress {
+  font-weight: 600;
+}
+
+.step,
+summary {
+  font-size: 0.85rem;
+  color: var(--text-faded);
+}
+
+.step::before {
+  content: "› ";
+}
+
+.added {
+  color: var(--green);
+}
+
+.removed {
+  color: var(--red);
+}
+
+summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "▸ ";
+}
+
+.changes[open] > summary::before {
+  content: "▾ ";
+}
+
+.change {
+  margin: 8px 0 0 16px;
+  font-size: 0.85rem;
+}
+
+.diff {
+  margin-top: 4px;
+  padding: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  font: 0.8rem/1.5 ui-monospace, Consolas, monospace;
+  overflow-x: auto;
+}
+
+.diff div {
+  min-width: max-content;
+  min-height: 1.5em;
+  padding: 0 12px;
+  white-space: pre;
+  color: var(--text);
+}
+
+.diff .added {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.diff .removed {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
 .approval {
-  width: 100%;
-  max-width: 600px;
-  border: 1px solid;
-  padding: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.approval:has(> small) {
+  opacity: 0.6;
+}
+
+.approval strong,
+.approval pre {
+  flex-basis: 100%;
 }
 
 .approval pre {
   max-height: 300px;
   overflow: auto;
   white-space: pre-wrap;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-size: 0.8rem;
+}
+
+.approval button {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.approval .primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.approval .deny {
+  color: var(--red);
+}
+
+/* ---- Input bar ---- */
+form {
+  display: flex;
+  align-items: flex-end; /* as the box grows, the send button stays at the bottom-right */
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 6px 6px 6px 18px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface);
+  max-width: 728px; /* 760 minus the column's side padding */
+  width: calc(100% - 32px);
+}
+
+/* The message box: starts as one line and grows with each new line (Shift+Enter) up to about
+   8 lines, then scrolls inside. "field-sizing: content" is what makes it grow by itself. */
+form textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  resize: none;            /* no drag handle in the corner */
+  field-sizing: content;   /* grow to fit the text */
+  min-height: 1.5em;
+  max-height: 12em;        /* ~8 lines, then scroll */
+  overflow-y: auto;
+}
+
+form button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0; /* hide the word, show an arrow */
+  cursor: pointer;
+}
+
+form button::before {
+  content: "↑";
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+form button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---- Phones ---- */
+@media (max-width: 640px) {
+  header {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  header p {
+    display: none;
+  }
+
+  .welcome h2 {
+    font-size: 2.4rem; /* smaller on phones so it fits */
+  }
+
+  nav {
+    gap: 0;
+    min-width: 0;
+  }
+
+  nav button,
+  nav select,
+  nav a,
+  .toggle {
+    padding: 6px;
+    font-size: 0.8rem;
+    max-width: 110px;
+  }
+
+  .bubble {
+    max-width: 90%;
+  }
+
+  .change {
+    margin-left: 0;
+  }
 }

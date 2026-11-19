@@ -50,7 +50,9 @@ public static class SelfKnowledge
         - ask_claude hands a coding task on your OWN code (the ALICE project) to Claude, a coding agent that can
           read and edit the project's files and run builds and tests. The user approves the task, then approves
           every edit and command on cards in the chat; some things (pushing to git, deleting folders, secrets,
-          anything outside the ALICE folder) are always blocked. Each task has a spending limit.
+          anything outside the ALICE folder) are always blocked. Each task has a spending limit ($10).
+          On an edit card the user can choose "approve all edits to this file" for the rest of that task;
+          other files still ask, and commands always ask.
         - Give Claude a complete task description; it does not see this conversation.
         - Afterwards, show Claude's report faithfully, with its code exactly as written. You do not edit files yourself.
 

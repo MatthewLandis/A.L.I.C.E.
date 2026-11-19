@@ -20,7 +20,7 @@ public class AgentSettings
 {
     public int Port { get; set; } = 5299;
     public string Model { get; set; } = "claude-opus-5-5";
-    public decimal MaxBudgetUsd { get; set; } = 2m;   // per task; Claude stops if it would spend more
+    public decimal MaxBudgetUsd { get; set; } = 10m;  // per task; Claude stops if it would spend more
     public int MaxTurns { get; set; } = 40;
 
     // A new random secret every time the server starts: only ALICE's server can talk to the worker.
@@ -133,11 +133,11 @@ public class ClaudeAgentClient(AgentSettings settings, IHttpClientFactory httpFa
     }
 
     // Your answer to one of Claude's approval cards. False if the worker doesn't know that card.
-    public async Task<bool> Answer(string approvalId, bool approve)
+    public async Task<bool> Answer(string approvalId, bool approve, bool allEditsToFile = false)
     {
         try
         {
-            using HttpResponseMessage response = await Http().PostAsJsonAsync($"/approvals/{approvalId}", new { approve });
+            using HttpResponseMessage response = await Http().PostAsJsonAsync($"/approvals/{approvalId}", new { approve, allEditsToFile });
             return response.IsSuccessStatusCode;
         }
         catch (HttpRequestException)

@@ -31,8 +31,35 @@ export const SDK_DENY_RULES = [
   'Edit(/.git/**)',
 ];
 
-// Tools that only look around: allowed without asking (inside the ALICE folder).
-export const ALWAYS_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep'];
+// The ONLY built-in tools Claude gets (an allow-list). Everything else Claude Code can do —
+// publishing pages, notifications, scheduled jobs, messaging other sessions, sub-agents — doesn't exist for it.
+export const CODING_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Bash', 'PowerShell', 'WebSearch', 'WebFetch'];
+
+// Our own checklist tool (see server.ts), as Claude sees its name.
+export const CHECKLIST_TOOL = 'mcp__alice__update_checklist';
+
+// Tools that only look around (or update the checklist): allowed without asking.
+export const ALWAYS_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep', CHECKLIST_TOOL];
+
+// ---------- "+21 −1": how many lines a file change adds and removes ----------
+
+export function countLines(text: string): number {
+  if (text.length === 0) return 0;
+  return text.split(/\r?\n/).length - (text.endsWith('\n') ? 1 : 0);
+}
+
+// Edit: the replaced text counts as removed, the new text as added (lines that stayed the same are
+// subtracted from both). Write: the whole new file is added; the old file (if any) is removed.
+export function changeStats(toolName: string, input: Record<string, unknown>, previousLines = 0): { added: number; removed: number } {
+  if (toolName === 'Edit') {
+    const before = String(input['old_string'] ?? '').split(/\r?\n/);
+    const after = String(input['new_string'] ?? '').split(/\r?\n/);
+    const same = before.filter((line) => after.includes(line)).length;
+    return { added: after.length - same, removed: before.length - same };
+  }
+  if (toolName === 'Write') return { added: countLines(String(input['content'] ?? '')), removed: previousLines };
+  return { added: 0, removed: 0 };
+}
 
 // True if `target` is the workspace folder itself or somewhere inside it.
 export function isInsideWorkspace(target: string, workspace: string): boolean {
@@ -64,6 +91,18 @@ export function blockReason(toolName: string, input: Record<string, unknown>, wo
     if (NEVER_TOUCH_PATHS.some((p) => p.test(command))) return 'Blocked: the command touches a protected file (secrets or git data).';
   }
   return null;
+}
+
+// Tools that change a file's contents (these can get "approve all edits to this file").
+const FILE_EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
+
+// For a file edit: one fixed name for the file (full path, lowercase), so "chat.css" and
+// "C:\...\ALICE\alice.client\...\chat.css" count as the same file. Null for anything else
+// (commands, web, reads) — those can never be approved in bulk.
+export function editedFile(toolName: string, input: Record<string, unknown>, workspace: string): string | null {
+  if (!FILE_EDIT_TOOLS.includes(toolName)) return null;
+  const file = pathOf(input);
+  return file === undefined ? null : path.resolve(workspace, file).toLowerCase();
 }
 
 // A short, human-readable description of a tool call, for the approval card.

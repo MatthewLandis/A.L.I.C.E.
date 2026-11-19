@@ -47,8 +47,9 @@ export class ChatService {
   }
 
   // Your answer to an approval card (Approve = true, Deny = false).
-  answerApproval(id: string, approve: boolean): Observable<void> {
-    return this.http.post<void>(`/api/agent/approvals/${id}`, { approve });
+  // allEditsToFile = "Approve all edits to this file" for the rest of this task.
+  answerApproval(id: string, approve: boolean, allEditsToFile = false): Observable<void> {
+    return this.http.post<void>(`/api/agent/approvals/${id}`, { approve, allEditsToFile });
   }
 
   // The newest past chats, for the "past chats" list.

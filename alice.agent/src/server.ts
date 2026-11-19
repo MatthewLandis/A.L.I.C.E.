@@ -9,13 +9,18 @@
 //
 // Endpoints (only reachable from this computer, and only with the secret token ALICE generates):
 //   POST /tasks            { task }       → streams events while Claude works (server-sent events)
-//   POST /approvals/:id    { approve }    → your answer to an approval card
+//   POST /approvals/:id    { approve, allEditsToFile? } → your answer to an approval card
 //   GET  /health
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { query, type CanUseTool, type HookCallback, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
-import { ALWAYS_ALLOWED_TOOLS, SDK_DENY_RULES, blockReason, describe, progressLine } from './rules.ts';
+import { readFileSync } from 'node:fs';
+import { createSdkMcpServer, query, tool, type CanUseTool, type HookCallback, type PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+import {
+  ALWAYS_ALLOWED_TOOLS, CHECKLIST_TOOL, CODING_TOOLS, SDK_DENY_RULES,
+  blockReason, changeStats, countLines, describe, editedFile, pathOf, progressLine,
+} from './rules.ts';
 
 // ---------- settings (all passed in by ALICE's C# server) ----------
 const PORT = Number(process.env.ALICE_AGENT_PORT ?? 5299);
@@ -40,23 +45,30 @@ You were asked by ALICE on behalf of her user. Rules:
   don't retry the same thing — adjust or explain.
 - Never push to git, never touch secrets (.env, user-secrets), never delete folders.
 - Keep changes small and focused on the task. Run the relevant build or tests when it makes sense.
+- For any task with more than one step, call update_checklist first with all the steps, and update it as you go.
+- Before each step, write one or two short sentences saying what you're about to do and why — the user reads
+  them live, like a narration.
 - Finish with a short report: what you changed (file by file), what you ran and its result, and anything left to do.
   Include the important code exactly as written.
 `;
 
-// ---------- approvals: a card in ALICE's chat, answered with Approve/Deny ----------
-type Pending = { resolve: (approved: boolean) => void };
+// ---------- approvals: a card in ALICE's chat ----------
+// 'approve'      = Approve (just this one)
+// 'approve_file' = Approve all edits to THIS file, for the rest of this task
+// 'deny'         = Deny (also: no answer in 10 minutes, or the page was closed)
+type Decision = 'approve' | 'approve_file' | 'deny';
+type Pending = { resolve: (decision: Decision) => void };
 const pending = new Map<string, Pending>();
 
-function waitForApproval(id: string, signal: AbortSignal): Promise<boolean> {
+function waitForApproval(id: string, signal: AbortSignal): Promise<Decision> {
   return new Promise((resolve) => {
-    const done = (approved: boolean) => {
+    const done = (decision: Decision) => {
       clearTimeout(timer);
       pending.delete(id);
-      resolve(approved);
+      resolve(decision);
     };
-    const timer = setTimeout(() => done(false), APPROVAL_TIMEOUT_MS);
-    signal.addEventListener('abort', () => done(false), { once: true });
+    const timer = setTimeout(() => done('deny'), APPROVAL_TIMEOUT_MS);
+    signal.addEventListener('abort', () => done('deny'), { once: true });
     pending.set(id, { resolve: done });
   });
 }
@@ -74,16 +86,75 @@ async function runTask(task: string, send: Send, abort: AbortController): Promis
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
   };
 
+  // Files you clicked "Approve all edits to this file" for — this task only.
+  const approvedFiles = new Set<string>();
+
   // 2. Anything that needs permission (edits, commands, web) → ask the user.
   const askUser: CanUseTool = async (toolName, input, { signal }): Promise<PermissionResult> => {
-    const id = randomUUID();
     const { title, detail } = describe(toolName, input, WORKSPACE);
-    send({ type: 'approval', id, title, detail });
-    const approved = await waitForApproval(id, signal);
-    send({ type: 'approval_done', id, approved });
-    return approved
-      ? { behavior: 'allow', updatedInput: input }
-      : { behavior: 'deny', message: 'The user denied this action. Do not retry it; adjust your approach or explain.' };
+    const file = editedFile(toolName, input, WORKSPACE);   // null for commands, web, etc.
+    const allow: PermissionResult = { behavior: 'allow', updatedInput: input };
+
+    // Already approved for this file: no card, but always say so in the progress list.
+    if (file !== null && approvedFiles.has(file)) {
+      send({ type: 'progress', text: `Auto-approved: ${title} (you allowed all edits to this file)` });
+      return allow;
+    }
+
+    const id = randomUUID();
+    // "file" tells the chat to offer the third button — only for file edits.
+    send({ type: 'approval', id, title, detail, file: file === null ? null : path.relative(WORKSPACE, file) });
+    const decision = await waitForApproval(id, signal);
+    if (decision === 'approve_file' && file !== null)
+      approvedFiles.add(file);
+    send({ type: 'approval_done', id, approved: decision !== 'deny', allFile: decision === 'approve_file' });
+
+    return decision === 'deny'
+      ? { behavior: 'deny', message: 'The user denied this action. Do not retry it; adjust your approach or explain.' }
+      : allow;
+  };
+
+  // 3. Claude's checklist: our own small tool. Claude sends the whole list each time it changes,
+  //    and the chat shows it (✔ done, ◌ in progress, ○ to do).
+  const checklistServer = createSdkMcpServer({
+    name: 'alice',
+    tools: [
+      tool(
+        'update_checklist',
+        'Show the user your plan as a checklist. Call it at the start of a multi-step task with every step, ' +
+          'then again whenever a step starts or finishes. Send the WHOLE list every time.',
+        {
+          items: z.array(z.object({
+            text: z.string().describe('The step, e.g. "Add bubble styles to chat.css"'),
+            status: z.enum(['pending', 'in_progress', 'completed']),
+          })),
+        },
+        async ({ items }) => {
+          send({ type: 'checklist', items });
+          return { content: [{ type: 'text', text: 'Checklist updated.' }] };
+        },
+      ),
+    ],
+  });
+
+  // 4. After a file change really happened: report it with its "+added −removed" line counts.
+  const linesBefore = new Map<string, number>(); // Write replaces a whole file: remember its old length
+  const rememberOldLength: HookCallback = async (input) => {
+    if (input.hook_event_name === 'PreToolUse' && input.tool_name === 'Write') {
+      const file = pathOf((input.tool_input ?? {}) as Record<string, unknown>);
+      try { linesBefore.set(input.tool_use_id, file ? countLines(readFileSync(path.resolve(WORKSPACE, file), 'utf8')) : 0); }
+      catch { linesBefore.set(input.tool_use_id, 0); } // new file
+    }
+    return {};
+  };
+  const reportChange: HookCallback = async (input) => {
+    if (input.hook_event_name !== 'PostToolUse') return {};
+    const toolInput = (input.tool_input ?? {}) as Record<string, unknown>;
+    const file = editedFile(input.tool_name, toolInput, WORKSPACE);
+    if (file === null) return {};
+    const { added, removed } = changeStats(input.tool_name, toolInput, linesBefore.get(input.tool_use_id) ?? 0);
+    send({ type: 'file_change', file: path.relative(WORKSPACE, file), added, removed, diff: describe(input.tool_name, toolInput, WORKSPACE).detail });
+    return {};
   };
 
   const run = query({
@@ -91,11 +162,16 @@ async function runTask(task: string, send: Send, abort: AbortController): Promis
     options: {
       model: MODEL,
       cwd: WORKSPACE,
+      tools: CODING_TOOLS,                  // the ONLY built-in tools Claude gets (see rules.ts)
+      mcpServers: { alice: checklistServer },
       permissionMode: 'default',            // nothing is auto-approved except the allow list below
-      allowedTools: ALWAYS_ALLOWED_TOOLS,   // reading and searching inside ALICE
+      allowedTools: ALWAYS_ALLOWED_TOOLS,   // reading, searching, and the checklist
       disallowedTools: SDK_DENY_RULES,      // second safety layer behind the hook
       canUseTool: askUser,
-      hooks: { PreToolUse: [{ hooks: [safetyHook] }] },
+      hooks: {
+        PreToolUse: [{ hooks: [safetyHook, rememberOldLength] }],
+        PostToolUse: [{ hooks: [reportChange] }],
+      },
       settingSources: [],                   // ignore other settings files: only ALICE's rules apply
       maxBudgetUsd: MAX_BUDGET_USD,
       maxTurns: MAX_TURNS,
@@ -104,12 +180,22 @@ async function runTask(task: string, send: Send, abort: AbortController): Promis
     },
   });
 
+  // Claude's text between steps is "narration" ("Now the worker. It keeps…"). It's held back until
+  // the next step starts, because Claude's LAST text is its final report, which goes to ALICE instead.
+  let pendingText = '';
   for await (const message of run) {
     if (message.type === 'assistant') {
-      // Show what Claude is doing as it goes ("Reading chat.ts", "Running: npm test").
       for (const block of message.message.content) {
-        if (block.type === 'tool_use') {
-          send({ type: 'progress', text: progressLine(block.name, (block.input ?? {}) as Record<string, unknown>, WORKSPACE) });
+        if (block.type === 'text' && block.text.trim()) {
+          pendingText += (pendingText ? '\n\n' : '') + block.text.trim();
+        } else if (block.type === 'tool_use') {
+          if (pendingText) {
+            send({ type: 'narration', text: pendingText });
+            pendingText = '';
+          }
+          // Show what Claude is doing ("Read chat.ts", "Running: npm test"); the checklist shows itself.
+          if (block.name !== CHECKLIST_TOOL)
+            send({ type: 'progress', text: progressLine(block.name, (block.input ?? {}) as Record<string, unknown>, WORKSPACE) });
         }
       }
     } else if (message.type === 'result') {
@@ -155,7 +241,7 @@ const server = http.createServer(async (req, res) => {
     const body = await readJson(req);
     const entry = pending.get(approvalMatch[1]);
     if (!entry) { res.writeHead(404).end(); return; }
-    entry.resolve(body.approve === true);
+    entry.resolve(body.approve !== true ? 'deny' : body.allEditsToFile === true ? 'approve_file' : 'approve');
     res.writeHead(204).end();
     return;
   }

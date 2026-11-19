@@ -1,59 +1,126 @@
 <section>
+  <!-- Slim top bar: name on the left, controls on the right. -->
   <header>
     <h1>A.L.I.C.E.</h1>
     <p>Autonomous Layered Intelligence Coordination Engine</p>
+    <nav>
+      <button type="button" (click)="newChat()">New chat</button>
+      <select (change)="openChat(+$any($event.target).value)">
+        <option value="" disabled [selected]="conversationId() === null">Past chats</option>
+        @for (c of conversations(); track c.id) {
+        <option [value]="c.id" [selected]="c.id === conversationId()">{{ c.title }}</option>
+        }
+      </select>
+      <label class="toggle">
+        <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
+        Temporary chat
+      </label>
+      <a routerLink="/memory">Memory</a>
+    </nav>
   </header>
-  <nav>
-    <button type="button" (click)="newChat()">New chat</button>
-    <select (change)="openChat(+$any($event.target).value)">
-      <option value="" disabled [selected]="conversationId() === null">Past chats</option>
-      @for (c of conversations(); track c.id) {
-      <option [value]="c.id" [selected]="c.id === conversationId()">{{ c.title }}</option>
+
+  <!-- The message list scrolls; column-reverse keeps the newest message in view. -->
+  <main class="messages">
+    <div class="column" [class.empty]="messages().length === 0">
+      <!-- Welcome title, only on an empty chat (just decoration: disappears with the first message). -->
+      @if (messages().length === 0) {
+      <div class="welcome">
+        <h2>A.L.I.C.E.</h2>
+        <p>Autonomous Layered Intelligence Coordination Engine</p>
+      </div>
       }
-    </select>
-    <label>
-      <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
-      Temporary chat
-    </label>
-    <a routerLink="/memory">Memory</a>
-  </nav>
-  @if (temporary()) {
-  <p>Temporary chat: nothing here is saved, and ALICE's memory won't change.</p>
-  }
+      @if (temporary()) {
+      <p class="notice">Temporary chat: nothing here is saved, and ALICE's memory won't change.</p>
+      }
+      @for (msg of messages(); track $index) {
+      @if (msg.role === 'alice') {
+      <article class="reply">
+        <!-- Claude's work (only when ALICE used Claude). Plain HTML on purpose: style it in chat.css. -->
+        @if (msg.checklist?.length) {
+        <ul class="checklist">
+          @for (item of msg.checklist; track $index) {
+          <li [class]="item.status">
+            {{ item.status === 'completed' ? '✔' : item.status === 'in_progress' ? '◌' : '○' }} {{ item.text }}
+          </li>
+          }
+        </ul>
+        }
+        @for (part of groupWork(msg.work); track $index) {
+        @switch (part.kind) {
+        @case ('narration') {
+        <p class="narration">{{ part.text }}</p>
+        }
+        @case ('step') {
+        <div class="step">{{ part.text }}</div>
+        }
+        @case ('changes') {
+        <details class="changes">
+          <summary>
+            Edited {{ part.files.length }} file{{ part.files.length === 1 ? '' : 's' }}
+            <span class="added">+{{ part.added }}</span> <span class="removed">−{{ part.removed }}</span>
+          </summary>
+          @for (change of part.changes; track $index) {
+          <div class="change">
+            <strong>{{ change.file }}</strong>
+            <span class="added">+{{ change.added }}</span> <span class="removed">−{{ change.removed }}</span>
+            <div class="diff">
+              @for (line of change.diff.split('\n'); track $index) {
+              <div [class]="line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : ''">{{ line }}</div>
+              }
+            </div>
+          </div>
+          }
+        </details>
+        }
+        @case ('approval') {
+        <div class="approval">
+          <strong>{{ part.approval.title }}</strong>
+          <pre>{{ part.approval.detail }}</pre>
+          @if (part.approval.state === 'waiting') {
+          <button type="button" class="primary" (click)="answer(part.approval, true)">Approve</button>
+          @if (part.approval.file) {
+          <button type="button" (click)="answer(part.approval, true, true)">Approve all edits to {{ part.approval.file }}</button>
+          }
+          <button type="button" class="deny" (click)="answer(part.approval, false)">Deny</button>
+          } @else {
+          <small>
+            @switch (part.approval.state) {
+            @case ('approved') { Approved }
+            @case ('approved_file') { Approved: all edits to {{ part.approval.file }} for this task }
+            @default { Denied }
+            }
+          </small>
+          }
+        </div>
+        }
+        }
+        }
+        <div class="alice" [innerHTML]="(msg.text || '…') | markdown"></div>
+        @if (msg.imageUrl) {
+        <img [src]="msg.imageUrl" alt="Image created by ALICE" />
+        }
+        <small class="time">{{ msg.time | date: 'shortTime' }}</small>
+      </article>
+      } @else {
+      <article class="user">
+        <p class="bubble">{{ msg.text }}</p>
+        @if (msg.imageUrl) {
+        <img [src]="msg.imageUrl" alt="Image created by ALICE" />
+        }
+        <small class="time">{{ msg.time | date: 'shortTime' }}</small>
+      </article>
+      }
+      }
+    </div>
+  </main>
+
+  <!-- Input bar pinned to the bottom. Enter sends, Shift+Enter adds a new line. -->
   <form (ngSubmit)="send()">
-    <input placeholder="How may I assist you?"
-           [value]="draft()"
-           (input)="draft.set($any($event.target).value)" />
-    <button type="submit" [disabled]="sending()">Send</button>
+    <textarea rows="1"
+              placeholder="How may I assist you?"
+              [value]="draft()"
+              (input)="draft.set($any($event.target).value)"
+              (keydown)="onKeydown($event)"></textarea>
+    <button type="submit" [disabled]="sending() || !draft().trim()" aria-label="Send">Send</button>
   </form>
-  @for (msg of messages(); track $index) {
-  @if (msg.role === 'alice') {
-  @if (msg.activity?.length) {
-  <ul class="activity">
-    @for (line of msg.activity; track $index) {
-    <li>{{ line }}</li>
-    }
-  </ul>
-  }
-  @for (card of msg.approvals; track card.id) {
-  <div class="approval">
-    <strong>{{ card.title }}</strong>
-    <pre>{{ card.detail }}</pre>
-    @if (card.state === 'waiting') {
-    <button type="button" (click)="answer(card, true)">Approve</button>
-    <button type="button" (click)="answer(card, false)">Deny</button>
-    } @else {
-    <small>{{ card.state === 'approved' ? 'Approved' : 'Denied' }}</small>
-    }
-  </div>
-  }
-  <div class="alice" [innerHTML]="(msg.text || '…') | markdown"></div>
-  <small>{{ msg.time | date: 'shortTime' }}</small>
-  } @else {
-  <p>{{ msg.text }} · {{ msg.time | date: 'shortTime' }}</p>
-  }
-  @if (msg.imageUrl) {
-  <img [src]="msg.imageUrl" alt="Image created by ALICE" />
-  }
-  }
 </section>

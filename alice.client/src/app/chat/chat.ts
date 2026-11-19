@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router'; // lets the HTML link to the Memor
 import { defer, finalize, retry } from 'rxjs';
 import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
+import { applyAgentEvent, groupWork, isAgentEvent, withApprovalState } from './agent-work';
 import { Approval, ChatMessage, ConversationInfo, StreamEvent } from '../interfaces/interfaces';
 
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
@@ -69,6 +70,14 @@ export class Chat {
       });
   }
 
+  // Keys pressed in the message box. Enter sends; Shift+Enter is left alone, so the box adds a new line.
+  // isComposing = still typing a character with an IME (e.g. Japanese); Enter there picks the character.
+  onKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault(); // stop the box from adding a new line
+    this.send();
+  }
+
   private handleEvent(event: StreamEvent, index: number, isNewChat: boolean) {
     if (event.type === 'delta') {
       // Add the new piece to the end of her reply.
@@ -80,24 +89,18 @@ export class Chat {
         saveChat(event.conversationId);
         if (isNewChat) this.loadConversations(); // a new chat now exists: refresh the list
       }
-    } else if (event.type === 'progress') {
-      // Add a line to the list of what Claude is doing.
-      this.messages.update((list) => list.map((m, i) => (i === index ? { ...m, activity: [...(m.activity ?? []), event.text] } : m)));
-    } else if (event.type === 'approval') {
-      // A new Approve/Deny card.
-      const card: Approval = { id: event.id, title: event.title, detail: event.detail, state: 'waiting' };
-      this.messages.update((list) => list.map((m, i) => (i === index ? { ...m, approvals: [...(m.approvals ?? []), card] } : m)));
-    } else if (event.type === 'approval_done') {
-      this.setApprovalState(event.id, event.approved ? 'approved' : 'denied');
+    } else if (isAgentEvent(event)) {
+      // Claude's work: narration, steps, file changes, checklist, approval cards (see agent-work.ts).
+      this.messages.update((list) => list.map((m, i) => (i === index ? applyAgentEvent(m, event) : m)));
     } else {
       this.updateMessage(index, { text: 'Error: ' + event.message });
     }
   }
 
-  // You clicked Approve or Deny on a card.
-  answer(approval: Approval, approve: boolean) {
-    this.setApprovalState(approval.id, approve ? 'approved' : 'denied'); // update the card right away
-    this.chat.answerApproval(approval.id, approve).subscribe({
+  // You clicked Approve, "Approve all edits to this file", or Deny on a card.
+  answer(approval: Approval, approve: boolean, allEditsToFile = false) {
+    this.setApprovalState(approval.id, !approve ? 'denied' : allEditsToFile ? 'approved_file' : 'approved'); // update right away
+    this.chat.answerApproval(approval.id, approve, allEditsToFile).subscribe({
       error: (err) => {
         console.log(err); // e.g. it timed out already
         this.setApprovalState(approval.id, 'denied');
@@ -107,11 +110,11 @@ export class Chat {
 
   // Finds the card with this id (in whichever message has it) and changes its state.
   private setApprovalState(id: string, state: Approval['state']) {
-    this.messages.update((list) => list.map((m) => ({
-      ...m,
-      approvals: m.approvals?.map((a) => (a.id === id ? { ...a, state } : a)),
-    })));
+    this.messages.update((list) => list.map((m) => withApprovalState(m, id, state)));
   }
+
+  // For the HTML: Claude's work with back-to-back file changes grouped ("Edited 2 files +21 −1").
+  readonly groupWork = groupWork;
 
   // Show a saved chat: ask the server for its messages and put them on screen.
   openChat(id: number) {
@@ -120,12 +123,16 @@ export class Chat {
       next: (stored) => {
         this.conversationId.set(id);
         saveChat(id);
-        this.messages.set(stored.map((m) => ({
-          role: m.role,
-          text: m.text,
-          imageUrl: m.imageUrl,
-          time: new Date(m.createdAt), // the server sends the date as text; turn it back into a Date
-        })));
+        this.messages.set(stored.map((m) => {
+          const message: ChatMessage = {
+            role: m.role,
+            text: m.text,
+            imageUrl: m.imageUrl,
+            time: new Date(m.createdAt), // the server sends the date as text; turn it back into a Date
+          };
+          // Replay Claude's saved events, so its work looks the same as when it happened.
+          return (m.agentLog ?? []).reduce(applyAgentEvent, message);
+        }));
       },
       error: (err) => {
         console.log(err); // e.g. the chat was deleted: just start fresh

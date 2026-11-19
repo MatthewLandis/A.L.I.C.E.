@@ -30,6 +30,11 @@ public class Message
     // The next message uses it to decide whether to fold older messages into the summary.
     public int? ContextTokens { get; set; }
 
+    // Only on ALICE's replies that used Claude: everything Claude showed while working (narration, steps,
+    // file changes with +/− counts, checklist, approval cards), as a JSON list of events — so a reopened
+    // chat shows the same work view. Null when Claude wasn't used.
+    public string? AgentLog { get; set; }
+
     // Only on ALICE's replies: estimated cost in US dollars (null until prices are set in appsettings.json).
     public decimal? CostUsd { get; set; }
 

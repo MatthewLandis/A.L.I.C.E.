@@ -17,6 +17,8 @@ public static class ClaudeTools
             "read the project's files, edit them, and run commands such as builds and tests. Use it when the user asks " +
             "you to write, change, fix, or investigate ALICE's code. Not for general questions or other projects. " +
             "Describe the task completely and specifically (Claude doesn't see this conversation). " +
+            "Send one job as ONE call with all its steps, not one call per step: each call is a separate task " +
+            "that the user has to approve again. " +
             "The user is asked to approve the task before it starts, and approves every edit and command. " +
             "When it finishes, show the user Claude's report, including any code exactly as Claude wrote it.",
         functionParameters: BinaryData.FromString("""

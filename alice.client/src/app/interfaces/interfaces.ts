@@ -8,9 +8,22 @@ export interface ChatMessage {
   role: 'user' | 'alice';
   text: string;
   time: Date;
-  imageUrl?: string | null; // ? = optional: only some messages have an image
-  activity?: string[];      // what Claude did while working ("Reading chat.ts", "Running: npm test")
-  approvals?: Approval[];   // cards waiting for (or answered with) Approve / Deny
+  imageUrl?: string | null;    // ? = optional: only some messages have an image
+  work?: WorkItem[];           // everything Claude showed while working, in order (see agent-work.ts)
+  checklist?: ChecklistItem[]; // Claude's plan: ✔ completed, ◌ in_progress, ○ pending
+}
+
+// One thing in Claude's work timeline.
+export type WorkItem =
+  | { kind: 'narration'; text: string }   // Claude explaining what it's about to do
+  | { kind: 'step'; text: string }        // a tool use, e.g. "Read chat.css", "Running: npm test"
+  | { kind: 'file_change'; file: string; added: number; removed: number; diff: string } // an edit that happened
+  | { kind: 'approval'; approval: Approval }; // an Approve/Deny card
+
+// One line of Claude's checklist.
+export interface ChecklistItem {
+  text: string;
+  status: 'pending' | 'in_progress' | 'completed';
 }
 
 // One Approve/Deny card: Claude (or ALICE) asking before it does something.
@@ -18,7 +31,8 @@ export interface Approval {
   id: string;
   title: string;   // e.g. "Edit alice.client\src\app\chat\chat.ts"
   detail: string;  // e.g. the change: "- old line\n+ new line"
-  state: 'waiting' | 'approved' | 'denied';
+  file?: string | null; // set only for file edits: then "Approve all edits to this file" is offered
+  state: 'waiting' | 'approved' | 'approved_file' | 'denied';
 }
 
 // What the browser sends to /api/chat/stream.
@@ -36,9 +50,16 @@ export type StreamEvent =
   | { type: 'done'; conversationId: number | null; reply: string; imageUrl: string | null } // finished
   | { type: 'error'; message: string }
   // while Claude works on a task:
+  | AgentEvent;
+
+// Events while Claude works on a task (live, and saved with the reply for reopened chats).
+export type AgentEvent =
   | { type: 'progress'; text: string }
-  | { type: 'approval'; id: string; title: string; detail: string }
-  | { type: 'approval_done'; id: string; approved: boolean };
+  | { type: 'narration'; text: string }
+  | { type: 'checklist'; items: ChecklistItem[] }
+  | { type: 'file_change'; file: string; added: number; removed: number; diff: string }
+  | { type: 'approval'; id: string; title: string; detail: string; file?: string | null }
+  | { type: 'approval_done'; id: string; approved: boolean; allFile?: boolean };
 
 // One past chat, for the "past chats" list.
 export interface ConversationInfo {
@@ -53,6 +74,7 @@ export interface StoredMessage {
   text: string;
   createdAt: string;
   imageUrl: string | null;
+  agentLog?: AgentEvent[] | null; // Claude's work events for this reply, if Claude was used
 }
 
 // One fact on the Memory page.

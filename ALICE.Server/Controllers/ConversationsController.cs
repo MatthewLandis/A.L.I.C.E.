@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ALICE.Server.Data;
@@ -6,7 +7,8 @@ namespace ALICE.Server.Controllers;
 
 // What Angular gets back when it lists chats or reopens one.
 public record ConversationInfo(int Id, string Title, DateTime CreatedAt);
-public record StoredMessage(string Role, string Text, DateTime CreatedAt, string? ImageUrl);
+// AgentLog: Claude's work events for this reply (a JSON list), or null.
+public record StoredMessage(string Role, string Text, DateTime CreatedAt, string? ImageUrl, JsonElement? AgentLog);
 
 // Lets Angular show past chats and reopen one after a page reload.
 [ApiController]
@@ -31,14 +33,18 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
         if (!await db.Conversations.AnyAsync(c => c.Id == id))
             return NotFound();
 
-        return await db.Messages
+        var rows = await db.Messages
             .Where(m => m.ConversationId == id && (m.Role == "user" || m.Role == "alice"))
             .OrderBy(m => m.Id)
-            .Select(m => new StoredMessage(
+            .Select(m => new { m.Role, m.Text, m.CreatedAt, ImageId = m.Image != null ? (int?)m.Image.Id : null, m.AgentLog })
+            .ToListAsync();
+
+        return rows.Select(m => new StoredMessage(
                 m.Role,
                 m.Text,
                 m.CreatedAt,
-                m.Image != null ? "/api/images/" + m.Image.Id : null))
-            .ToListAsync();
+                m.ImageId is int imageId ? "/api/images/" + imageId : null,
+                m.AgentLog is null ? null : JsonDocument.Parse(m.AgentLog).RootElement.Clone()))
+            .ToList();
     }
 }

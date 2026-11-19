@@ -18,6 +18,32 @@ section {
   flex: 1;
   min-width: 200px;
   padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.memory input:focus {
+  outline: 2px solid var(--text-faded);
+  outline-offset: 1px;
+}
+
+.memory button {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.memory button:hover {
+  background: var(--surface-strong);
+}
+
+.memory small,
+header p,
+footer {
+  color: var(--text-faded);
 }
 
 .memory small {

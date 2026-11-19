@@ -1,7 +1,10 @@
 // Tests for ALICE's safety rules. Run with: npm test   (inside alice.agent)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockReason, describe, isInsideWorkspace } from './rules.ts';
+import {
+  ALWAYS_ALLOWED_TOOLS, CHECKLIST_TOOL, CODING_TOOLS,
+  blockReason, changeStats, countLines, describe, editedFile, isInsideWorkspace,
+} from './rules.ts';
 
 const ROOT = 'C:\\Users\\admin\\source\\repos\\ALICE';
 
@@ -39,6 +42,31 @@ test('normal work is not blocked (it still needs your approval)', () => {
   assert.equal(blockReason('Bash', { command: 'npm test' }, ROOT), null);
   assert.equal(blockReason('Bash', { command: 'git status' }, ROOT), null);
   assert.equal(blockReason('Grep', { pattern: 'signal' }, ROOT), null);
+});
+
+test('only file edits can be approved per file, and paths are compared reliably', () => {
+  const css = editedFile('Edit', { file_path: `${ROOT}\\alice.client\\src\\app\\chat\\chat.css` }, ROOT);
+  assert.equal(editedFile('Write', { file_path: 'alice.client/src/app/chat/CHAT.css' }, ROOT), css); // same file, other spelling
+  assert.notEqual(editedFile('Edit', { file_path: 'alice.client/src/app/chat/chat.html' }, ROOT), css);
+  assert.equal(editedFile('Bash', { command: 'echo x > chat.css' }, ROOT), null);  // commands: never in bulk
+  assert.equal(editedFile('Read', { file_path: 'chat.css' }, ROOT), null);
+});
+
+test('counts lines added and removed like "+21 −1"', () => {
+  // Edit: one line changed (counts as 1 removed + 1 added), one unchanged line ignored
+  assert.deepEqual(changeStats('Edit', { old_string: 'h1 {\n  color: red;', new_string: 'h1 {\n  color: blue;\n  margin: 0;' }), { added: 2, removed: 1 });
+  // Write: whole new file added, old file removed
+  assert.deepEqual(changeStats('Write', { content: 'a\nb\nc\n' }, 5), { added: 3, removed: 5 });
+  assert.equal(countLines(''), 0);
+  assert.equal(countLines('one line'), 1);
+  assert.deepEqual(changeStats('Bash', { command: 'npm test' }), { added: 0, removed: 0 });
+});
+
+test('Claude only gets coding tools (allow-list)', () => {
+  for (const risky of ['Artifact', 'PushNotification', 'RemoteTrigger', 'SendMessage', 'CronCreate', 'ScheduleWakeup', 'Task', 'Skill'])
+    assert.equal(CODING_TOOLS.includes(risky), false, risky);
+  assert.ok(ALWAYS_ALLOWED_TOOLS.includes(CHECKLIST_TOOL)); // updating the checklist never needs a card
+  assert.equal(ALWAYS_ALLOWED_TOOLS.includes('Edit'), false);  // editing always does
 });
 
 test('approval cards describe the change', () => {
