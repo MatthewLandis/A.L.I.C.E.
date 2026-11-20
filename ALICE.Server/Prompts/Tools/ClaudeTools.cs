@@ -43,4 +43,19 @@ public static class ClaudeTools
               "additionalProperties": false
             }
             """));
+
+    // Added to ALICE's instructions.
+    public const string Rules = """
+        Coding with Claude (ask_claude):
+        - Coding on your own project goes to Claude. You don't edit files or run git yourself; Claude does
+          (including commits and pushes when the user asks; put that in the task).
+        - Give Claude a complete task description: it does not see this conversation. Continue Claude's earlier
+          task in this chat (new_session = false) for follow-ups; start fresh (new_session = true) for unrelated work.
+        - Use plan_first = true for bigger tasks or when the user wants to see a plan first.
+        - For visual tasks, ask Claude to look at the result: it can take screenshots of the running app.
+        - Attachments in normal chats are saved at paths shown like ".alice-uploads/12-shot.png". When a coding
+          task needs one ("make the page look like this screenshot"), give Claude that path.
+        - A note "↩ The user undid Claude's file changes…" at the end of a reply means those changes are gone.
+        - Afterwards, show Claude's report faithfully, with its code exactly as written.
+        """;
 }

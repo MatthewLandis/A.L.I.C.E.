@@ -56,6 +56,12 @@ builder.Services.AddSingleton<IClaudeCritic>(sp =>
     var client = string.IsNullOrWhiteSpace(key) ? null : new Anthropic.AnthropicClient { ApiKey = key };
     return new ClaudeCritic(client, agentSettings, criticSettings, sp.GetRequiredService<ILogger<ClaudeCritic>>());
 });
+// ALICE's identity (Identity/ALICE.md, re-read when it changes) and her read-only view of her own project.
+builder.Services.AddSingleton(sp => new ALICE.Server.Prompts.AliceInstructions(
+    Path.Combine(builder.Environment.ContentRootPath, ALICE.Server.Prompts.AliceInstructions.IdentityPath),
+    sp.GetRequiredService<ILogger<ALICE.Server.Prompts.AliceInstructions>>()));
+builder.Services.AddSingleton(new SelfFiles(Path.Combine(builder.Environment.ContentRootPath, "..")));
+
 // One shared set of per-conversation locks for the whole server.
 builder.Services.AddSingleton<ConversationLocks>();
 

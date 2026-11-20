@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using OpenAI.Responses;
 using ALICE.Server.Data;
 using ALICE.Server.Prompts;
-using ALICE.Server.Prompts.Personality;
 using ALICE.Server.Prompts.Tools;
 
 namespace ALICE.Server.Services;
@@ -42,19 +41,14 @@ public class ConversationNotFoundException(int id) : Exception($"Conversation {i
 public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
     ConversationLocks locks, IEmbedder embedder, ClaudeAgentClient claude, ApprovalBroker approvals,
-    IClaudeCritic critic, IWebHostEnvironment env, ILogger<ChatPipeline> logger)
+    IClaudeCritic critic, AliceInstructions aliceInstructions, SelfFiles selfFiles, IWebHostEnvironment env, ILogger<ChatPipeline> logger)
 {
     // Temporary chats only send this many earlier messages from the browser.
     private const int MaxTemporaryHistory = 20;
 
-    // Her instructions never change between requests (no facts or summary in them),
-    // which lets OpenAI cache them: cached input tokens are cheaper.
-    private static readonly string Instructions = ALICEPersonality.EmotionalMatrix
-        + "\n\n" + SelfKnowledge.Text
-        + "\n\n" + ReferenceData.Rules
-        + "\n\n" + WebSearchTools.Rules
-        + "\n\n" + ImageTools.Rules
-        + "\n\n" + ConsultTools.Rules;
+    // Her instructions: Identity/ALICE.md plus her tool rules (see Prompts/AliceInstructions.cs).
+    // They don't change between requests (no facts or summary in them), so OpenAI can cache them.
+    private string Instructions => aliceInstructions.Text;
 
     private const string TemporaryNote = """
         This is a TEMPORARY chat: nothing in it will be saved, and you cannot save, update, or forget facts here.
@@ -283,6 +277,7 @@ public class ChatPipeline(
         // Run by our server (see RunTool). Temporary chats can't change stored data,
         // so they only get search_history.
         options.Tools.Add(HistoryTools.SearchDefinition);
+        options.Tools.Add(SelfFileTools.Definition);   // read-only, so every chat may use it
         if (memoryTools)
         {
             options.Tools.Add(MemoryTools.Definition);
@@ -381,6 +376,8 @@ public class ChatPipeline(
             // past chats (Messages table)
             (HistoryTools.SearchName, _) => await history.Search(call.FunctionArguments, visibleIds),
             (HistoryTools.EraseName, true) => await memory.EraseHistory(call.FunctionArguments),
+            // her own project files (read-only, see Services/SelfFiles.cs)
+            (SelfFileTools.Name, _) => selfFiles.Run(call.FunctionArguments),
             // coding (Claude, see Services/ClaudeAgent.cs)
             (ClaudeTools.Name, true) => await AskClaude(call.FunctionArguments),
             // second opinion (Claude, see Services/ClaudeCritic.cs)

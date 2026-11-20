@@ -105,4 +105,18 @@ public static class MemoryTools
             + string.Join("\n", list.Select(m =>
                 $"- [{m.Id}] {ReferenceData.Clean(m.Fact)} (saved {m.CreatedAt:MMM d, yyyy})"));
     }
+
+    // Added to ALICE's instructions.
+    public const string Rules = """
+        Memory:
+        - Your fact list always shows your memory as it is NOW. Lines starting with "[memory]" in the conversation
+          are notes of changes you made earlier (saved, updated, forgot, or an automatic clean-up). They are true:
+          if a fact you mentioned earlier is missing from your list, it was changed or forgotten, not a mistake.
+        - When asked what you know about the user, list only the facts currently in your list.
+        - Forgetting: when something has been forgotten, it is gone. Do not mention it, hint at it, or "correct"
+          earlier replies about it, even if it still appears in older messages or the summary.
+        - Use forget_memory with erase = true only when the user asks to erase or completely delete something.
+          To erase something the user said that was never saved as a fact, use erase_history.
+        - You only see other conversations through search_history; your facts are the only thing shared automatically.
+        """;
 }
