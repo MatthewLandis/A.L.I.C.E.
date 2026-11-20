@@ -14,6 +14,25 @@ export interface ChatMessage {
   work?: WorkItem[];           // everything Claude showed while working, in order (see agent-work.ts)
   checklist?: ChecklistItem[]; // Claude's plan: ✔ completed, ◌ in_progress, ○ pending
   undo?: UndoState;            // set when Claude changed files: the Undo button under the reply
+  secondOpinion?: SecondOpinion; // Claude's "Claude adds…" card (when Claude added something or disagreed)
+}
+
+// Claude's second opinion: off (default), auto (ALICE asks Claude when it matters), or always.
+export type SecondOpinionMode = 'off' | 'auto' | 'always';
+
+// One thing Claude flagged in ALICE's answer.
+export interface SecondOpinionPoint {
+  claim: string;
+  issue: string;
+  severity: 'high' | 'medium' | 'low';
+  howToCheck: string;
+}
+
+// The "Claude adds…" card under a reply.
+export interface SecondOpinion {
+  verdict: 'adds' | 'disagree';
+  note: string;
+  points: SecondOpinionPoint[];
 }
 
 // One file a Claude task changed (what Undo would put back).
@@ -87,6 +106,7 @@ export interface ChatRequest {
   history?: { role: 'user' | 'alice'; text: string }[]; // only for temporary chats
   attachments?: { name: string; contentType: string; base64: string }[];
   answerAgainFrom?: number; // Edit / Regenerate: answer this saved message again (everything after it is removed)
+  secondOpinion?: SecondOpinionMode; // Claude's second opinion (the server treats a missing value as 'off')
 }
 
 // One event from /api/chat/stream.
@@ -106,7 +126,8 @@ export type AgentEvent =
   | { type: 'approval'; id: string; title: string; detail: string; file?: string | null; kind?: 'plan' }
   | { type: 'approval_done'; id: string; approved: boolean; allFile?: boolean; feedback?: string }
   | { type: 'undo_available'; id: string; files: UndoFile[] } // Claude changed files: Undo is possible
-  | { type: 'undone'; id: string };                           // saved after you clicked Undo
+  | { type: 'undone'; id: string }                            // saved after you clicked Undo
+  | ({ type: 'second_opinion' } & SecondOpinion);             // Claude added something to ALICE's answer, or disagreed
 
 // One past chat, for the "past chats" list.
 export interface ConversationInfo {

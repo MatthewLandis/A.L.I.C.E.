@@ -44,6 +44,18 @@ builder.Services.AddHttpClient();
 builder.Services.AddSingleton<ClaudeAgentClient>();
 builder.Services.AddSingleton<ApprovalBroker>();
 builder.Services.AddHostedService<AgentWorkerHost>();
+
+// Claude's second opinion (consult_claude): calls the Claude API directly, with the same model
+// as the coding agent. Turned off (IsAvailable = false) when there's no Anthropic API key.
+var criticSettings = new CriticSettings();
+builder.Configuration.GetSection("Critic").Bind(criticSettings);
+builder.Services.AddSingleton(criticSettings);
+builder.Services.AddSingleton<IClaudeCritic>(sp =>
+{
+    string? key = sp.GetRequiredService<IConfiguration>()["Anthropic:ApiKey"];
+    var client = string.IsNullOrWhiteSpace(key) ? null : new Anthropic.AnthropicClient { ApiKey = key };
+    return new ClaudeCritic(client, agentSettings, criticSettings, sp.GetRequiredService<ILogger<ClaudeCritic>>());
+});
 // One shared set of per-conversation locks for the whole server.
 builder.Services.AddSingleton<ConversationLocks>();
 

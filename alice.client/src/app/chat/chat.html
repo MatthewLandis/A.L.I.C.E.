@@ -19,6 +19,16 @@
         <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
         Temporary chat
       </label>
+      <!-- Claude's second opinion: Off (default), Auto (ALICE asks Claude when it matters), Always. -->
+      <label class="opinion-mode" title="Claude's second opinion on ALICE's answers (not coding)">
+        Claude
+        <select [value]="secondOpinion()" (change)="setSecondOpinion($any($event.target).value)"
+                aria-label="Claude's second opinion">
+          <option value="off">Off</option>
+          <option value="auto">Auto</option>
+          <option value="always">Always</option>
+        </select>
+      </label>
       <a routerLink="/memory">Memory</a>
     </nav>
   </header>
@@ -132,6 +142,29 @@
         </div>
         } @else {
         <div class="alice" [innerHTML]="msg.text | markdown" copyButtons></div>
+        }
+        <!-- Claude's second opinion: shown when Claude added something to ALICE's answer or disagreed. -->
+        @if (msg.secondOpinion; as op) {
+        <aside class="second-opinion" [class.disagree]="op.verdict === 'disagree'">
+          <p class="second-opinion-title">{{ op.verdict === 'disagree' ? 'Claude disagrees' : 'Claude adds' }}</p>
+          <p>{{ op.note }}</p>
+          @if (op.points.length) {
+          <details>
+            <summary>Details ({{ op.points.length }})</summary>
+            <ul>
+              @for (p of op.points; track $index) {
+              <li>
+                <span class="severity {{ p.severity }}">{{ p.severity }}</span>
+                <strong>{{ p.claim }}</strong>: {{ p.issue }}
+                @if (p.howToCheck) {
+                <small>How to check: {{ p.howToCheck }}</small>
+                }
+              </li>
+              }
+            </ul>
+          </details>
+          }
+        </aside>
         }
         <!-- Undo Claude's file changes from this reply (only once Claude has finished). After undoing,
              the button goes away and a "↩ …undone…" line at the end of the reply says what happened. -->

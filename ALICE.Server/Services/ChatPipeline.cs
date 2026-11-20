@@ -21,7 +21,8 @@ public record ChatRequest(
     bool Temporary = false,
     List<HistoryItem>? History = null,
     List<AttachmentUpload>? Attachments = null,
-    int? AnswerAgainFrom = null);   // Edit / Regenerate: answer this saved message of yours again (Message = its text)
+    int? AnswerAgainFrom = null,    // Edit / Regenerate: answer this saved message of yours again (Message = its text)
+    string? SecondOpinion = null);  // Claude's second opinion: "off" (default), "auto" (ALICE decides) or "always"
 
 // Thrown when an attachment isn't allowed (wrong type, too big, too many); the message says why.
 public class AttachmentRejectedException(string reason) : Exception(reason);
@@ -41,7 +42,7 @@ public class ConversationNotFoundException(int id) : Exception($"Conversation {i
 public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
     ConversationLocks locks, IEmbedder embedder, ClaudeAgentClient claude, ApprovalBroker approvals,
-    IWebHostEnvironment env, ILogger<ChatPipeline> logger)
+    IClaudeCritic critic, IWebHostEnvironment env, ILogger<ChatPipeline> logger)
 {
     // Temporary chats only send this many earlier messages from the browser.
     private const int MaxTemporaryHistory = 20;
@@ -52,7 +53,8 @@ public class ChatPipeline(
         + "\n\n" + SelfKnowledge.Text
         + "\n\n" + ReferenceData.Rules
         + "\n\n" + WebSearchTools.Rules
-        + "\n\n" + ImageTools.Rules;
+        + "\n\n" + ImageTools.Rules
+        + "\n\n" + ConsultTools.Rules;
 
     private const string TemporaryNote = """
         This is a TEMPORARY chat: nothing in it will be saved, and you cannot save, update, or forget facts here.
@@ -74,6 +76,11 @@ public class ChatPipeline(
     private decimal claudeCost;   // what Claude tasks cost during this message (from the Agent SDK's estimate)
     private readonly List<JsonElement> agentLog = [];   // everything Claude showed, saved on the reply
 
+    // Claude's second opinion (consult_claude).
+    private string secondOpinion = "off";   // "off", "auto" or "always" (from the request)
+    private string consultContext = "";     // what Claude reads besides the question and draft: facts, summary, recent chat
+    private bool consulted;                 // at most one second opinion per message
+
     // onDelta: receives each piece of ALICE's reply text (streaming).
     // onEvent: receives other live events for the chat, like Claude's progress and approval cards.
     public async Task<ChatResponse> Handle(ChatRequest request, Func<string, Task>? onDelta = null,
@@ -81,6 +88,7 @@ public class ChatPipeline(
     {
         this.onEvent = onEvent;
         this.cancel = cancel;
+        secondOpinion = request.SecondOpinion is "auto" or "always" ? request.SecondOpinion : "off";
         List<Attachment> uploads = DecodeAttachments(request.Attachments);   // checked before anything is saved
 
         if (request.Temporary)
@@ -166,9 +174,12 @@ public class ChatPipeline(
                 .Select(a => new Attachment { Id = a.Id, MessageId = a.MessageId, FileName = a.FileName, ContentType = a.ContentType })
                 .ToListAsync();   // (no file bytes loaded)
 
+            string referenceData = ReferenceData.Build(MemoryTools.Describe(memories), conversation.Summary);
+            consultContext = ConsultContext(referenceData,
+                recent.Where(m => m.Role is "user" or "alice").Select(m => new HistoryItem(m.Role, m.Text)));
             List<ResponseItem> input =
             [
-                ResponseItem.CreateUserMessageItem(ReferenceData.Build(MemoryTools.Describe(memories), conversation.Summary)),
+                ResponseItem.CreateUserMessageItem(referenceData),
             ];
             foreach (var m in recent)
             {
@@ -226,9 +237,12 @@ public class ChatPipeline(
     private async Task<ChatResponse> HandleTemporary(ChatRequest request, List<Attachment> uploads, Func<string, Task>? onDelta)
     {
         var memories = await db.Memories.OrderBy(m => m.Id).ToListAsync();
+        string referenceData = ReferenceData.Build(MemoryTools.Describe(memories), null);
+        consultContext = ConsultContext(referenceData,
+            (request.History ?? []).TakeLast(MaxTemporaryHistory).Append(new HistoryItem("user", request.Message)));
         List<ResponseItem> input =
         [
-            ResponseItem.CreateUserMessageItem(ReferenceData.Build(MemoryTools.Describe(memories), null)),
+            ResponseItem.CreateUserMessageItem(referenceData),
         ];
         foreach (var item in (request.History ?? []).TakeLast(MaxTemporaryHistory))
         {
@@ -240,7 +254,8 @@ public class ChatPipeline(
         input.Add(UserItem(request.Message, uploads, [], canUseClaude: false));   // attachments: this message only, never saved
 
         string reply = await AskAliceOrStopped(Instructions + "\n\n" + TemporaryNote, input, memoryTools: false, onDelta);
-        ai.LogUsage(ai.EstimateCost(webSearches, newImage is null ? 0 : 1));
+        decimal? cost = ai.EstimateCost(webSearches, newImage is null ? 0 : 1);
+        ai.LogUsage(claudeCost > 0 ? (cost ?? 0) + claudeCost : cost);
 
         // The image isn't stored, so it's sent back inside the URL itself (a "data:" URL).
         string? imageUrl = newImage is null ? null
@@ -277,6 +292,14 @@ public class ChatPipeline(
             // Claude needs the live chat (to show approval cards), so only when streaming.
             if (onEvent is not null)
                 options.Tools.Add(ClaudeTools.Definition);
+        }
+        // Claude's second opinion: only when you turned it on. It changes nothing, so any chat may use it.
+        // "Always" is an instruction, not a forced tool call, so coding requests can go straight to ask_claude.
+        if (secondOpinion != "off" && critic.IsAvailable)
+        {
+            options.Tools.Add(ConsultTools.Definition);
+            if (secondOpinion == "always")
+                options.Instructions += "\n\n" + ConsultTools.AlwaysNote;
         }
 
         foreach (var item in input)
@@ -360,6 +383,8 @@ public class ChatPipeline(
             (HistoryTools.EraseName, true) => await memory.EraseHistory(call.FunctionArguments),
             // coding (Claude, see Services/ClaudeAgent.cs)
             (ClaudeTools.Name, true) => await AskClaude(call.FunctionArguments),
+            // second opinion (Claude, see Services/ClaudeCritic.cs)
+            (ConsultTools.Name, _) when secondOpinion != "off" => await ConsultClaude(call.FunctionArguments),
             _ => $"Unknown tool: {call.FunctionName}",
         };
 
@@ -425,7 +450,64 @@ public class ChatPipeline(
         }
     }
 
-    // Sends a Claude event to the chat right now, and keeps it to save with the reply.
+    // consult_claude: Claude checks ALICE's draft. Any addition or disagreement is shown to you on a
+    // "Claude adds" card (and saved with the reply); ALICE gets Claude's full answer to weigh.
+    private async Task<string> ConsultClaude(BinaryData arguments)
+    {
+        if (consulted)
+            return "You already asked Claude about this message. Give your answer now.";
+        consulted = true;
+
+        using JsonDocument json = JsonDocument.Parse(arguments);
+        string Get(string name) => (json.RootElement.GetProperty(name).GetString() ?? "").Trim();
+        var request = new CritiqueRequest(consultContext, Get("question"), Get("draft"), Get("reason"));
+        if (request.Draft.Length == 0)
+            return "No draft was given. Write your intended answer as the draft.";
+
+        CritiqueResult? result = await critic.Review(request, cancel);
+        if (result is null)
+            return "Claude couldn't give a second opinion right now. Answer on your own; mention it only if the user asked for Claude's view.";
+
+        claudeCost += result.CostUsd;
+        Critique c = result.Critique;
+        if (c.ShouldShow)
+            await ShowAndRecord(JsonSerializer.SerializeToElement(new
+            {
+                type = "second_opinion",
+                verdict = c.Verdict,
+                note = c.Note,
+                points = c.Points.Select(p => new { p.Claim, p.Issue, p.Severity, p.HowToCheck }),
+            }, WebJson));
+
+        return SecondOpinionForAlice(c);
+    }
+
+    // What ALICE reads back from consult_claude.
+    public static string SecondOpinionForAlice(Critique c)
+    {
+        var text = new System.Text.StringBuilder();
+        text.AppendLine($"Claude's verdict: {c.Verdict}.");
+        text.AppendLine($"Claude's own short answer: {c.OwnAnswer}");
+        foreach (CritiquePoint p in c.Points)
+            text.AppendLine($"- [{p.Severity}] {p.Claim}: {p.Issue} (how to check: {p.HowToCheck})");
+        text.AppendLine(c.ShouldShow
+            ? $"The user sees this note from Claude under your reply: \"{c.Note}\"\n" +
+              "Weigh it honestly: improve your answer where Claude is right, check disputed facts with a web search when you can, " +
+              "and if you still disagree, say briefly why."
+            : "Claude agrees. Give your answer.");
+        return text.ToString();
+    }
+
+    // Claude's context for a second opinion: the same reference data ALICE has, plus the newest messages.
+    private const int ConsultMessages = 8;
+
+    public static string ConsultContext(string referenceData, IEnumerable<HistoryItem> messages)
+    {
+        var lines = messages.TakeLast(ConsultMessages)
+            .Select(m => $"{(m.Role == "alice" ? "ALICE" : "User")}: {ReferenceData.Clean(m.Text)}");
+        return referenceData + "\n\n<conversation>\n" + string.Join("\n\n", lines) + "\n</conversation>";
+    }
+
     // ---------- attachments ----------
 
     // Messages from the newest this-many that send their attached files to OpenAI (older ones: names only).
@@ -521,10 +603,11 @@ public class ChatPipeline(
 
     private const string StoppedMark = "*(stopped)*";
 
+    // Sends a Claude event to the chat right now (when streaming), and keeps it to save with the reply.
     private Task ShowAndRecord(JsonElement e)
     {
         agentLog.Add(e);
-        return onEvent!(e);
+        return onEvent is null ? Task.CompletedTask : onEvent(e);
     }
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);

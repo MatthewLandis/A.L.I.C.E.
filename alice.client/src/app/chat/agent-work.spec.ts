@@ -14,6 +14,17 @@ describe('agent-work', () => {
     expect(msg.work?.map((w) => w.kind)).toEqual(['narration', 'step', 'file_change']);
   });
 
+  it("shows Claude's second opinion on the reply (also when a saved chat is reopened)", () => {
+    const msg = replay([
+      { type: 'second_opinion', verdict: 'disagree', note: "I'd say basalt.",
+        points: [{ claim: 'Granite is best', issue: 'Depends on use', severity: 'medium', howToCheck: 'Ask' }] },
+    ]);
+    expect(msg.secondOpinion?.verdict).toBe('disagree');
+    expect(msg.secondOpinion?.note).toBe("I'd say basalt.");
+    expect(msg.secondOpinion?.points.length).toBe(1);
+    expect(msg.work).toBeUndefined(); // not part of Claude's coding timeline
+  });
+
   it('replaces the checklist with each update', () => {
     const msg = replay([
       { type: 'checklist', items: [{ text: 'A', status: 'in_progress' }, { text: 'B', status: 'pending' }] },

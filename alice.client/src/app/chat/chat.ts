@@ -10,10 +10,11 @@ import { CopyButtons, copyText } from './copy-buttons';
 import { Sidebar } from './sidebar';
 import { applyAgentEvent, groupWork, isAgentEvent, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
-import { Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, StreamEvent, UndoState } from '../interfaces/interfaces';
+import { Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, SecondOpinionMode, StreamEvent, UndoState } from '../interfaces/interfaces';
 
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
 const SAVED_CHAT_KEY = 'alice.conversationId';
+const SECOND_OPINION_KEY = 'alice.secondOpinion';
 
 @Component({
   selector: 'app-chat',
@@ -30,6 +31,7 @@ export class Chat {
   readonly conversationId = signal<number | null>(null); // set by the server after the first message
   readonly conversations = signal<ConversationInfo[]>([]); // past chats, newest first
   readonly temporary = signal(false); // true = nothing is saved, memory can't change
+  readonly secondOpinion = signal<SecondOpinionMode>(readSecondOpinion()); // Claude's second opinion (remembered)
   readonly pending = signal<PendingAttachment[]>([]); // files added but not sent yet
   readonly attachError = signal('');                  // e.g. "too big"
   readonly acceptedFiles = ACCEPTED_FILES;            // for the file picker
@@ -84,6 +86,7 @@ export class Chat {
       conversationId: temporary ? null : this.conversationId(),
       message: text, requestId, temporary, history,
       attachments: attachments.length > 0 ? attachments : undefined,
+      secondOpinion: this.secondOpinion(),
     }, isNewChat);
   }
 
@@ -316,6 +319,7 @@ export class Chat {
       history,
       attachments: files.length ? files : undefined,
       answerAgainFrom: temporary ? undefined : msg.id,
+      secondOpinion: this.secondOpinion(),
     }, false);
     return true;
   }
@@ -454,6 +458,16 @@ export class Chat {
     this.temporary.set(on);
   }
 
+  // Claude's second opinion: Off / Auto / Always (kept for next time).
+  setSecondOpinion(mode: SecondOpinionMode) {
+    this.secondOpinion.set(mode);
+    try {
+      localStorage.setItem(SECOND_OPINION_KEY, mode);
+    } catch {
+      // storage not available: the choice lasts until the page is reloaded
+    }
+  }
+
   private loadConversations() {
     this.chat.getConversations(this.searchText).subscribe({
       next: (list) => this.conversations.set(list),
@@ -499,6 +513,16 @@ function readSavedChat(): number | null {
     return value ? Number(value) : null;
   } catch {
     return null;
+  }
+}
+
+// Off unless you chose Auto or Always before.
+function readSecondOpinion(): SecondOpinionMode {
+  try {
+    const value = localStorage.getItem(SECOND_OPINION_KEY);
+    return value === 'auto' || value === 'always' ? value : 'off';
+  } catch {
+    return 'off';
   }
 }
 
