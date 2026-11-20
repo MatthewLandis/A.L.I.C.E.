@@ -1,5 +1,5 @@
 import { AgentEvent, ChatMessage } from '../interfaces/interfaces';
-import { applyAgentEvent, groupWork, withApprovalState } from './agent-work';
+import { applyAgentEvent, groupWork, toolSummary, withApprovalState } from './agent-work';
 
 const empty: ChatMessage = { role: 'alice', text: '', time: new Date() };
 const replay = (events: AgentEvent[]) => events.reduce(applyAgentEvent, empty);
@@ -23,6 +23,25 @@ describe('agent-work', () => {
     expect(msg.secondOpinion?.note).toBe("I'd say basalt.");
     expect(msg.secondOpinion?.points.length).toBe(1);
     expect(msg.work).toBeUndefined(); // not part of Claude's coding timeline
+  });
+
+  it('keeps every tool ALICE used, in order, and sums them up on one line', () => {
+    const msg = replay([
+      { type: 'tool_use', tool: 'web_search', label: 'Web search' },
+      { type: 'tool_use', tool: 'read_file', label: 'Read file', detail: 'ALICE.Server/Identity/ALICE.md' },
+      { type: 'tool_use', tool: 'web_search', label: 'Web search' },
+      { type: 'tool_use', tool: 'read_file', label: 'Read file', detail: 'ALICE.Server/Services/SelfFiles.cs' },
+      { type: 'tool_use', tool: 'read_file', label: 'Read file', detail: 'ALICE.Server/Program.cs' },
+      { type: 'tool_use', tool: 'consult_claude', label: 'Second opinion', detail: 'Claude: agree' },
+    ]);
+    expect(msg.tools?.length).toBe(6);
+    expect(msg.tools?.[1].detail).toBe('ALICE.Server/Identity/ALICE.md');
+    expect(toolSummary(msg.tools)).toBe('Web search ×2 · Read file ×3 · Second opinion');
+    expect(msg.work).toBeUndefined(); // not part of Claude's coding timeline
+  });
+
+  it('has no tool summary when no tools were used', () => {
+    expect(toolSummary(undefined)).toBe('');
   });
 
   it('replaces the checklist with each update', () => {

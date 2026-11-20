@@ -49,6 +49,18 @@
       @for (msg of messages(); track $index) {
       @if (msg.role === 'alice') {
       <article class="reply">
+        <!-- Tool trace: what ALICE used for this reply ("Web search ×2 · Read file ×3"), live and after reload.
+             Click it to see each use in order. -->
+        @if (msg.tools?.length) {
+        <details class="tool-trace">
+          <summary>{{ toolSummary(msg.tools) }}</summary>
+          <ol>
+            @for (t of msg.tools; track $index) {
+            <li>{{ t.label }}@if (t.detail) {<span class="tool-detail">{{ t.detail }}</span>}</li>
+            }
+          </ol>
+        </details>
+        }
         <!-- Claude's work (only when ALICE used Claude). Plain HTML on purpose: style it in chat.css. -->
         @if (msg.checklist?.length) {
         <ul class="checklist">

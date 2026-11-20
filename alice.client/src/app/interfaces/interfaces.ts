@@ -15,6 +15,14 @@ export interface ChatMessage {
   checklist?: ChecklistItem[]; // Claude's plan: ✔ completed, ◌ in_progress, ○ pending
   undo?: UndoState;            // set when Claude changed files: the Undo button under the reply
   secondOpinion?: SecondOpinion; // Claude's "Claude adds…" card (when Claude added something or disagreed)
+  tools?: ToolUse[];           // every tool ALICE used for this reply, in order (the tool trace)
+}
+
+// One tool ALICE used, e.g. { tool: 'read_file', label: 'Read file', detail: 'ALICE.Server/Identity/ALICE.md' }.
+export interface ToolUse {
+  tool: string;
+  label: string;
+  detail?: string | null;
 }
 
 // Claude's second opinion: off (default), auto (ALICE asks Claude when it matters), or always.
@@ -127,7 +135,8 @@ export type AgentEvent =
   | { type: 'approval_done'; id: string; approved: boolean; allFile?: boolean; feedback?: string }
   | { type: 'undo_available'; id: string; files: UndoFile[] } // Claude changed files: Undo is possible
   | { type: 'undone'; id: string }                            // saved after you clicked Undo
-  | ({ type: 'second_opinion' } & SecondOpinion);             // Claude added something to ALICE's answer, or disagreed
+  | ({ type: 'second_opinion' } & SecondOpinion)              // Claude added something to ALICE's answer, or disagreed
+  | ({ type: 'tool_use' } & ToolUse);                         // ALICE used a tool (web search, memory, files…)
 
 // One past chat, for the "past chats" list.
 export interface ConversationInfo {

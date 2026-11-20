@@ -1,9 +1,9 @@
-import { AgentEvent, Approval, ChatMessage, StreamEvent, UndoFile, WorkItem } from '../interfaces/interfaces';
+import { AgentEvent, Approval, ChatMessage, StreamEvent, ToolUse, UndoFile, WorkItem } from '../interfaces/interfaces';
 
 // Turns Claude's events into what the chat shows. Plain functions (no Angular), so they're easy to test,
 // and the same code is used for live events AND for reopened chats (which replay the saved events).
 
-const AGENT_EVENTS = new Set(['progress', 'narration', 'checklist', 'file_change', 'approval', 'approval_done', 'undo_available', 'undone', 'second_opinion']);
+const AGENT_EVENTS = new Set(['progress', 'narration', 'checklist', 'file_change', 'approval', 'approval_done', 'undo_available', 'undone', 'second_opinion', 'tool_use']);
 
 export function isAgentEvent(event: StreamEvent): event is AgentEvent {
   return AGENT_EVENTS.has(event.type);
@@ -35,7 +35,16 @@ export function applyAgentEvent(msg: ChatMessage, event: AgentEvent): ChatMessag
       return msg.undo?.id === event.id ? { ...msg, undo: { ...msg.undo, state: 'done' } } : msg;
     case 'second_opinion':
       return { ...msg, secondOpinion: { verdict: event.verdict, note: event.note, points: event.points ?? [] } };
+    case 'tool_use':
+      return { ...msg, tools: [...(msg.tools ?? []), { tool: event.tool, label: event.label, detail: event.detail }] };
   }
+}
+
+// The one-line tool trace: "Web search ×2 · Read file ×3 · Second opinion" (in the order first used).
+export function toolSummary(tools: ToolUse[] | undefined): string {
+  const counts = new Map<string, number>();
+  for (const t of tools ?? []) counts.set(t.label, (counts.get(t.label) ?? 0) + 1);
+  return [...counts].map(([label, n]) => (n > 1 ? `${label} ×${n}` : label)).join(' · ');
 }
 
 // Changes one card's state (Approve / Deny clicked, or the server reported the answer).

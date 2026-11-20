@@ -74,6 +74,7 @@ public class ChatPipeline(
     private string secondOpinion = "off";   // "off", "auto" or "always" (from the request)
     private string consultContext = "";     // what Claude reads besides the question and draft: facts, summary, recent chat
     private bool consulted;                 // at most one second opinion per message
+    private string? consultVerdict;         // Claude's verdict, for the tool trace
 
     // onDelta: receives each piece of ALICE's reply text (streaming).
     // onEvent: receives other live events for the chat, like Claude's progress and approval cards.
@@ -320,6 +321,8 @@ public class ChatPipeline(
             {
                 webSearches += searches;
                 logger.LogInformation("ALICE searched the web {Count} time(s).", searches);
+                for (int i = 0; i < searches; i++)
+                    await Trace(ToolTrace.WebSearch());
             }
 
             // Did she create an image? Keep it; it's saved to Postgres together with her reply.
@@ -329,6 +332,7 @@ public class ChatPipeline(
                 {
                     newImage = new Image { Data = image.ImageResultBytes.ToArray(), ContentType = ImageTools.ContentType };
                     logger.LogInformation("ALICE created an image ({Size:N0} bytes).", newImage.Data.Length);
+                    await Trace(ToolTrace.Image());
                 }
             }
 
@@ -355,6 +359,8 @@ public class ChatPipeline(
                 string result = await RunTool(call, memoryTools);
                 logger.LogInformation("Tool {Tool} → {Result}", call.FunctionName, result.Split('\n')[0]);
                 options.InputItems.Add(ResponseItem.CreateFunctionCallOutputItem(call.CallId, result));
+                var use = ToolTrace.Describe(call.FunctionName, call.FunctionArguments);
+                await Trace(call.FunctionName == ConsultTools.Name ? ToolTrace.WithVerdict(use, consultVerdict) : use);
             }
         }
 
@@ -467,6 +473,7 @@ public class ChatPipeline(
 
         claudeCost += result.CostUsd;
         Critique c = result.Critique;
+        consultVerdict = c.Verdict;
         if (c.ShouldShow)
             await ShowAndRecord(JsonSerializer.SerializeToElement(new
             {
@@ -599,6 +606,10 @@ public class ChatPipeline(
     }
 
     private const string StoppedMark = "*(stopped)*";
+
+    // One line of the tool trace under her reply (see ToolTrace.cs): shown live and saved with the reply.
+    private Task Trace(ToolTrace.Use use) =>
+        ShowAndRecord(JsonSerializer.SerializeToElement(new { type = "tool_use", use.Tool, use.Label, use.Detail }, WebJson));
 
     // Sends a Claude event to the chat right now (when streaming), and keeps it to save with the reply.
     private Task ShowAndRecord(JsonElement e)

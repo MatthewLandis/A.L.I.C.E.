@@ -8,7 +8,7 @@ import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons, copyText } from './copy-buttons';
 import { Sidebar } from './sidebar';
-import { applyAgentEvent, groupWork, isAgentEvent, undoDescription, withApprovalState } from './agent-work';
+import { applyAgentEvent, groupWork, isAgentEvent, toolSummary, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
 import { Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, SecondOpinionMode, StreamEvent, UndoState } from '../interfaces/interfaces';
 
@@ -238,6 +238,7 @@ export class Chat {
   // For the HTML: Claude's work with back-to-back file changes grouped ("Edited 2 files +21 −1").
   readonly groupWork = groupWork;
   readonly undoDescription = undoDescription;
+  readonly toolSummary = toolSummary;
 
   // ---- Copy, Edit, Regenerate ----
 
