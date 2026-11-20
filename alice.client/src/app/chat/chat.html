@@ -143,8 +143,10 @@
         } @else {
         <div class="alice" [innerHTML]="msg.text | markdown" copyButtons></div>
         }
-        <!-- Claude's second opinion: shown when Claude added something to ALICE's answer or disagreed. -->
-        @if (msg.secondOpinion; as op) {
+        <!-- Claude's second opinion: shown when Claude added something to ALICE's answer or disagreed.
+             It arrives before ALICE writes her answer, so it waits until she has finished: Claude adds to her reply. -->
+        @if (msg.secondOpinion && !(sending() && $last)) {
+        @let op = msg.secondOpinion;
         <aside class="second-opinion" [class.disagree]="op.verdict === 'disagree'">
           <p class="second-opinion-title">{{ op.verdict === 'disagree' ? 'Claude disagrees' : 'Claude adds' }}</p>
           <p>{{ op.note }}</p>
