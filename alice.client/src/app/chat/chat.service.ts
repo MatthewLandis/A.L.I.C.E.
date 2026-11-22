@@ -1,7 +1,22 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, retry, throwError, timer } from 'rxjs';
 import { ChatRequest, ChatResponse, ConversationInfo, StoredMessage, StreamEvent, UndoResult } from '../interfaces/interfaces';
+
+// When the app starts, the page can load before the .NET server is listening. The dev proxy then
+// answers with an error (or nothing). Keep trying every 2 seconds for up to 30 seconds, so the
+// chat list appears once the server is up instead of showing "No chats yet".
+function waitForServer<T>(request: Observable<T>): Observable<T> {
+  return request.pipe(
+    retry({
+      count: 15,
+      delay: (err) =>
+        err instanceof HttpErrorResponse && [0, 500, 502, 503, 504].includes(err.status)
+          ? timer(2000)
+          : throwError(() => err), // a real answer (like 404): don't retry
+    }),
+  );
+}
 
 @Injectable({ providedIn: 'root' })
 export class ChatService {
@@ -61,7 +76,7 @@ export class ChatService {
   // Past chats for the sidebar, most recently used first. query: only chats whose title or messages contain it.
   getConversations(query = ''): Observable<ConversationInfo[]> {
     const options = query ? { params: { q: query } } : {};
-    return this.http.get<ConversationInfo[]>('/api/conversations', options);
+    return waitForServer(this.http.get<ConversationInfo[]>('/api/conversations', options));
   }
 
   renameConversation(id: number, title: string): Observable<void> {
@@ -75,7 +90,7 @@ export class ChatService {
 
   // All messages of one chat, to show it again (e.g. after a page reload).
   getMessages(conversationId: number): Observable<StoredMessage[]> {
-    return this.http.get<StoredMessage[]>(`/api/conversations/${conversationId}/messages`);
+    return waitForServer(this.http.get<StoredMessage[]>(`/api/conversations/${conversationId}/messages`));
   }
 }
 
