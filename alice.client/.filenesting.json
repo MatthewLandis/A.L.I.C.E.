@@ -1,0 +1,19 @@
+{
+  "help": "Visual Studio file nesting: folds each component's .html, .css and .spec.ts (test) under its .ts file.",
+  "root": false,
+  "dependentFileProviders": {
+    "add": {
+      "extensionToExtension": {
+        "add": {
+          ".html": [ ".ts" ],
+          ".css": [ ".ts" ]
+        }
+      },
+      "pathSegment": {
+        "add": {
+          ".*": [ ".ts" ]
+        }
+      }
+    }
+  }
+}
