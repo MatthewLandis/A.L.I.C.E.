@@ -9,7 +9,7 @@ public record SelfInfo(string? Current, List<SelfVersionInfo> Versions);
 public record SelfVersionInfo(int Id, string Reason, string Source, DateTime CreatedAt, string Text);
 
 // ALICE's self-written personality (Brain/self.md) and every earlier version of it.
-// See Brain/Identity/SelfModel.cs and Brain/README.md.
+// See Brain/Identity/SelfModel.cs.
 [ApiController]
 [Route("api/self")]
 public class SelfController(SelfModel self) : ControllerBase

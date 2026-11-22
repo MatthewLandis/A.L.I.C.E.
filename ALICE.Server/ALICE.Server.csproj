@@ -28,7 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- ALICE's brain (core.md, self.md, README.md): read at runtime, so it ships next to the server. -->
+    <!-- ALICE's brain (core.md, self.md): read at runtime, so it ships next to the server. -->
     <None Update="Brain\*.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
