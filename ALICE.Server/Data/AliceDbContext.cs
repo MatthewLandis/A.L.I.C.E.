@@ -13,6 +13,7 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
     public DbSet<SelfVersion> SelfVersions => Set<SelfVersion>();
+    public DbSet<Disagreement> Disagreements => Set<Disagreement>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -47,6 +48,7 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
 
         // One journal entry per day.
         modelBuilder.Entity<JournalEntry>().HasIndex(j => j.Day).IsUnique();
+        modelBuilder.Entity<Disagreement>().HasIndex(d => d.Day);
 
         if (Database.IsNpgsql())
         {

@@ -2,9 +2,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using ALICE.Server.Data;
-using ALICE.Server.Prompts;
+using ALICE.Server.Services;
 
-namespace ALICE.Server.Services;
+namespace ALICE.Server.Brain;
 
 // Runs ALICE's memory tools against Postgres: save, update, forget (and erase), and clean-up.
 // Also used by the Memory page (MemoriesController) to edit and delete facts.

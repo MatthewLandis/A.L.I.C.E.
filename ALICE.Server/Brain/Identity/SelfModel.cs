@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ALICE.Server.Data;
 
-namespace ALICE.Server.Services;
+namespace ALICE.Server.Brain;
 
 // The only way Brain/self.md (ALICE's self-written personality) gets changed by code.
 // Every change is saved as a SelfVersion with who made it and why, then written to the file,

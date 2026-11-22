@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using ALICE.Server.Data;
-using ALICE.Server.Prompts;
 using ALICE.Server.Services;
+using ALICE.Server.Brain;
 
 namespace ALICE.Server.Tests;
 

@@ -1,7 +1,7 @@
 namespace ALICE.Server.Data;
 
 // One day in ALICE's journal: what she noticed about that day's conversations, written by her
-// after the day is over (see Services/DailyJournal.cs). Becomes the "JournalEntries" table.
+// after the day is over (see Brain/Journal/DailyJournal.cs). Becomes the "JournalEntries" table.
 // These are the raw material for her weekly reflection later on.
 public class JournalEntry
 {

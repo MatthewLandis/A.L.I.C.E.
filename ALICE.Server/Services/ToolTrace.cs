@@ -1,5 +1,6 @@
 using System.Text.Json;
-using ALICE.Server.Prompts.Tools;
+using ALICE.Server.Prompts;
+using ALICE.Server.Brain;
 
 namespace ALICE.Server.Services;
 

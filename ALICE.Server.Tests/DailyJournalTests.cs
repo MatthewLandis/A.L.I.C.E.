@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using ALICE.Server.Data;
-using ALICE.Server.Prompts;
 using ALICE.Server.Services;
+using ALICE.Server.Brain;
 
 namespace ALICE.Server.Tests;
 
@@ -9,12 +9,13 @@ namespace ALICE.Server.Tests;
 public class FakeJournalAI : IJournalAI
 {
     public string Answer { get; set; } = "A day.";
+    public List<FoundDisagreement> Found { get; set; } = [];
     public List<string> Inputs { get; } = [];
 
-    public Task<string> WriteJournal(string input)
+    public Task<JournalResult?> WriteJournal(string input)
     {
         Inputs.Add(input);
-        return Task.FromResult(Answer);
+        return Task.FromResult<JournalResult?>(new JournalResult(Answer, Found));
     }
 }
 
@@ -156,5 +157,109 @@ public class DailyJournalTests
 
         Assert.Contains("Your journal entry for Friday, November 20", block);
         Assert.Contains("Ask about the geode.", block);
+    }
+
+    // ---------- disagreement tracker ----------
+
+    private static FoundDisagreement Found(string outcome = "fact_corrected", string with = "user", string topic = "A walk") =>
+        new(with, topic, "You should go outside.", "I'm sick.", outcome, "They said they were sick.");
+
+    [Fact]
+    public async Task Write_saves_the_days_disagreements_with_the_entry()
+    {
+        using var db = Test.Db();
+        var ai = new FakeJournalAI { Found = [Found(), Found("still_disagree", "claude", "Dating advice")] };
+        AddMessage(db, "user", "Hello", new DateTime(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc));
+
+        await Journal(db, ai).Write(Day, replace: false);
+
+        var saved = db.Disagreements.OrderBy(d => d.Id).ToList();
+        Assert.Equal(2, saved.Count);
+        Assert.All(saved, d => Assert.Equal(Day, d.Day));
+        Assert.Equal(("user", "fact_corrected", "I'm sick."), (saved[0].With, saved[0].Outcome, saved[0].TheirPosition));
+        Assert.Equal(("claude", "still_disagree"), (saved[1].With, saved[1].Outcome));
+    }
+
+    [Fact]
+    public async Task Rewriting_a_day_replaces_its_disagreements_but_keeps_other_days()
+    {
+        using var db = Test.Db();
+        db.Disagreements.Add(new Disagreement { Day = Day.AddDays(-1), With = "user", Topic = "Older", Outcome = "she_gave_in" });
+        var ai = new FakeJournalAI { Found = [Found(), Found()] };
+        AddMessage(db, "user", "Hello", new DateTime(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc));
+        var journal = Journal(db, ai);
+        await journal.Write(Day, replace: false);
+
+        ai.Found = [Found("she_gave_in")];
+        await journal.Write(Day, replace: true);
+
+        Assert.Equal("she_gave_in", Assert.Single(db.Disagreements, d => d.Day == Day).Outcome);
+        Assert.Single(db.Disagreements, d => d.Topic == "Older");
+    }
+
+    [Fact]
+    public void Malformed_disagreements_are_dropped_and_long_text_is_cut()
+    {
+        var found = new List<FoundDisagreement>
+        {
+            Found("made_up_outcome"),
+            Found(with: "someone"),
+            Found(topic: "  "),
+            Found() with { Why = new string('x', DailyJournal.MaxFieldChars + 10) },
+        };
+
+        var rows = DailyJournal.Disagreements(Day, found);
+
+        Disagreement row = Assert.Single(rows);
+        Assert.Equal(DailyJournal.MaxFieldChars, row.Why.Length);
+    }
+
+    [Fact]
+    public void At_most_twenty_disagreements_a_day()
+    {
+        var found = Enumerable.Range(0, 30).Select(_ => Found()).ToList();
+        Assert.Equal(DailyJournal.MaxDisagreementsPerDay, DailyJournal.Disagreements(Day, found).Count);
+    }
+
+    [Fact]
+    public void The_journal_shows_Claudes_second_opinion_before_her_reply()
+    {
+        string log = """
+            [{"type":"tool_use","tool":"consult","label":"Second opinion"},
+             {"type":"second_opinion","verdict":"disagree","note":"I'd not push dating yet.",
+              "points":[{"claim":"Date now","issue":"Ignores his stated reason","severity":"high","howToCheck":"Ask him"}]}]
+            """;
+        var messages = new List<DayMessage>
+        {
+            new(1, "Chat", "user", "Should I date?", DateTime.UtcNow),
+            new(1, "Chat", "alice", "Yes, start now.", DateTime.UtcNow, log),
+        };
+
+        string input = DailyJournal.BuildInput(Day, "me", "- facts", null, messages, TimeZoneInfo.Utc);
+
+        int claude = input.IndexOf("Claude (second opinion on my draft): disagree. I'd not push dating yet.");
+        Assert.True(claude > 0);
+        Assert.Contains("[high] Date now: Ignores his stated reason", input);
+        Assert.True(claude < input.IndexOf("ALICE: Yes, start now."));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("""{"type":"second_opinion"}""")]
+    [InlineData("""[{"type":"tool_use","label":"Web search"}]""")]
+    public void Logs_without_a_second_opinion_add_nothing(string? log)
+    {
+        Assert.Empty(DailyJournal.SecondOpinions(log));
+    }
+
+    [Fact]
+    public void Every_outcome_in_the_prompt_schema_is_a_known_outcome()
+    {
+        foreach (string outcome in Disagreement.Outcomes.Keys)
+            Assert.Contains($"\"{outcome}\"", JournalPrompt.Schema);
+        Assert.Equal(Disagreement.Outcomes.Count,
+            System.Text.RegularExpressions.Regex.Matches(JournalPrompt.Schema, "\"(fact_corrected|she_changed_mind|she_gave_in|they_changed_mind|still_disagree|she_ignored)\"").Count);
     }
 }

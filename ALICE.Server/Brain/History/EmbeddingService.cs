@@ -2,7 +2,7 @@ using OpenAI.Embeddings;
 using Pgvector;
 using ALICE.Server.Data;
 
-namespace ALICE.Server.Services;
+namespace ALICE.Server.Brain;
 
 // Turns text into an "embedding": a list of numbers that captures what the text MEANS.
 // Texts about the same thing get similar numbers even with different words

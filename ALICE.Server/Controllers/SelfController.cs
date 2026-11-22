@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using ALICE.Server.Data;
 using ALICE.Server.Services;
+using ALICE.Server.Brain;
 
 namespace ALICE.Server.Controllers;
 
@@ -8,7 +9,7 @@ public record SelfInfo(string? Current, List<SelfVersionInfo> Versions);
 public record SelfVersionInfo(int Id, string Reason, string Source, DateTime CreatedAt, string Text);
 
 // ALICE's self-written personality (Brain/self.md) and every earlier version of it.
-// See Services/SelfModel.cs and Brain/README.md.
+// See Brain/Identity/SelfModel.cs and Brain/README.md.
 [ApiController]
 [Route("api/self")]
 public class SelfController(SelfModel self) : ControllerBase

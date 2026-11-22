@@ -1,6 +1,6 @@
 using OpenAI.Responses;
 
-namespace ALICE.Server.Prompts.Tools;
+namespace ALICE.Server.Prompts;
 
 // ask_claude: hands a coding task on the ALICE project to Claude, a coding agent that can read and
 // edit ALICE's files and run commands (see alice.agent). Runs on our server, like the memory tools.

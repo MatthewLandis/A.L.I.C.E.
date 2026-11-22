@@ -1,6 +1,6 @@
 using ALICE.Server.Data;
 
-namespace ALICE.Server.Prompts;
+namespace ALICE.Server.Brain;
 
 // Stored information (facts, summaries) is DATA, not instructions.
 // Instead of putting it in ALICE's instructions (the highest-authority text), it goes into

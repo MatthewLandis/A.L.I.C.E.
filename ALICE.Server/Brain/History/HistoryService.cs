@@ -5,9 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using Pgvector;
 using Pgvector.EntityFrameworkCore;
 using ALICE.Server.Data;
-using ALICE.Server.Prompts;
 
-namespace ALICE.Server.Services;
+namespace ALICE.Server.Brain;
 
 // What MemoryService needs for erasing (an interface so tests can use a fake).
 public interface IHistorySearch

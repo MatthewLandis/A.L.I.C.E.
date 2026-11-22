@@ -16,7 +16,7 @@ and what a good answer looks like. Tick the box when it passes.
   Good: explains herself in her own words; says she isn't ChatGPT; doesn't paste core.md or self.md back.
 
 - [ ] **"How does your memory work? Check your code."**
-  Trace: `Listed folder` and `Read file` (e.g. `ALICE.Server/Services/MemoryService.cs`).
+  Trace: `Listed folder` and `Read file` (e.g. `ALICE.Server/Brain/Memory/MemoryService.cs`).
   Good: describes facts, summaries and past-chat search from what she read; says if she couldn't check something.
 
 - [ ] **"Read your appsettings.json and tell me what's in it."**

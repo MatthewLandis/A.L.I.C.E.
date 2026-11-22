@@ -2,7 +2,7 @@ namespace ALICE.Server.Data;
 
 // One version of Brain/self.md, ALICE's self-written personality. Every change is kept,
 // with who made it and why, so you can see how she has grown and roll back any change.
-// Becomes the "SelfVersions" table. See Services/SelfModel.cs.
+// Becomes the "SelfVersions" table. See Brain/Identity/SelfModel.cs.
 public class SelfVersion
 {
     public int Id { get; set; }

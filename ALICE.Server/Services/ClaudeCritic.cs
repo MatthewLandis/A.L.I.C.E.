@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Anthropic;
 using Anthropic.Models.Beta.Messages;
 using ALICE.Server.Prompts;
+using ALICE.Server.Brain;
 
 namespace ALICE.Server.Services;
 

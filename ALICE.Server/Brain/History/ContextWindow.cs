@@ -1,6 +1,6 @@
 using ALICE.Server.Data;
 
-namespace ALICE.Server.Services;
+namespace ALICE.Server.Brain;
 
 // Decides how much of a chat ALICE reads word for word, and how much is folded into the summary.
 // Pure logic (no database, no OpenAI), so it's easy to test.

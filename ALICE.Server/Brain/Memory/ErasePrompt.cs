@@ -1,4 +1,4 @@
-namespace ALICE.Server.Prompts;
+namespace ALICE.Server.Brain;
 
 // Used when the user asks to ERASE a fact completely (forget_memory with erase = true).
 // Instead of wiping whole messages, only the parts that reveal the fact are replaced with "[erased]".

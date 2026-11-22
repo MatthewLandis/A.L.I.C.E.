@@ -1,6 +1,6 @@
 using OpenAI.Responses;
 
-namespace ALICE.Server.Prompts.Tools;
+namespace ALICE.Server.Prompts;
 
 // OpenAI's built-in image generation. Like web search, OpenAI runs it:
 // ALICE decides to make an image, and the picture comes back inside the response as bytes.

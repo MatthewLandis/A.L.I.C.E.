@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using ALICE.Server.Services;
+using ALICE.Server.Brain;
 
 namespace ALICE.Server.Tests;
 

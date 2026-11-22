@@ -1,9 +1,9 @@
 using OpenAI.Responses;
 
-namespace ALICE.Server.Prompts.Tools;
+namespace ALICE.Server.Brain;
 
 // search_history: lets ALICE look through ALL past conversations, not just the current one.
-// The server runs it with PostgreSQL full-text search (see Services/HistoryService.cs).
+// The server runs it with PostgreSQL full-text search (see Brain/History/HistoryService.cs).
 public static class HistoryTools
 {
     public const string SearchName = "search_history";
@@ -32,7 +32,7 @@ public static class HistoryTools
             """));
 
     // erase_history: wipe something the user said from stored messages and summaries,
-    // even if it was never saved as a fact. (Runs in Services/MemoryService.cs.)
+    // even if it was never saved as a fact. (Runs in Brain/Memory/MemoryService.cs.)
     public const string EraseName = "erase_history";
 
     public static readonly FunctionTool EraseDefinition = ResponseTool.CreateFunctionTool(

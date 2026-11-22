@@ -1,4 +1,4 @@
-namespace ALICE.Server.Prompts;
+namespace ALICE.Server.Brain;
 
 // Instructions for folding older messages into a conversation's running summary.
 public static class SummaryPrompt

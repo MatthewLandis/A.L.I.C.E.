@@ -1,6 +1,6 @@
 using OpenAI.Responses;
 
-namespace ALICE.Server.Prompts.Tools;
+namespace ALICE.Server.Prompts;
 
 // consult_claude: ALICE asks Claude for a second opinion on her answer before she gives it.
 // Runs on our server (Services/ClaudeCritic.cs). It changes nothing, so it's allowed in every chat.

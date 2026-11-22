@@ -1,6 +1,6 @@
 using OpenAI.Responses;
 
-namespace ALICE.Server.Prompts.Tools;
+namespace ALICE.Server.Prompts;
 
 // read_own_files: ALICE looks at her own project (code, identity file) to explain who she is and how
 // she works. Read-only, and secrets, attachments and build output are off limits (see Services/SelfFiles.cs).

@@ -1,5 +1,6 @@
 using ALICE.Server.Data;
 using ALICE.Server.Services;
+using ALICE.Server.Brain;
 using Microsoft.EntityFrameworkCore;
 using System.ClientModel;
 using OpenAI.Responses;
@@ -58,21 +59,21 @@ builder.Services.AddSingleton<IClaudeCritic>(sp =>
 });
 // ALICE's identity: Brain/core.md (yours, fixed) + Brain/self.md (hers, evolving), re-read when they change.
 // SelfModel is how self.md gets changed, keeping every version. Also her read-only view of her own project.
-builder.Services.AddSingleton(sp => new ALICE.Server.Prompts.AliceInstructions(
-    Path.Combine(builder.Environment.ContentRootPath, ALICE.Server.Prompts.AliceInstructions.BrainFolder),
-    sp.GetRequiredService<ILogger<ALICE.Server.Prompts.AliceInstructions>>()));
+builder.Services.AddSingleton(sp => new AliceInstructions(
+    Path.Combine(builder.Environment.ContentRootPath, AliceInstructions.BrainFolder),
+    sp.GetRequiredService<ILogger<AliceInstructions>>()));
 builder.Services.AddScoped(sp => new SelfModel(
     sp.GetRequiredService<AliceDbContext>(),
-    sp.GetRequiredService<ALICE.Server.Prompts.AliceInstructions>().SelfPath,
+    sp.GetRequiredService<AliceInstructions>().SelfPath,
     sp.GetRequiredService<ILogger<SelfModel>>()));
 builder.Services.AddSingleton(new SelfFiles(Path.Combine(builder.Environment.ContentRootPath, "..")));
 
-// ALICE's daily journal: after each day, she writes down what she noticed (Services/DailyJournal.cs).
+// ALICE's daily journal: after each day, she writes down what she noticed (Brain/Journal/DailyJournal.cs).
 // Days follow this computer's time zone.
 builder.Services.AddScoped(sp => new DailyJournal(
     sp.GetRequiredService<AliceDbContext>(),
     sp.GetRequiredService<OpenAIService>(),
-    () => sp.GetRequiredService<ALICE.Server.Prompts.AliceInstructions>().Identity,
+    () => sp.GetRequiredService<AliceInstructions>().Identity,
     TimeZoneInfo.Local,
     sp.GetRequiredService<ILogger<DailyJournal>>()));
 builder.Services.AddHostedService<JournalJob>();

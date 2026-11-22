@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using OpenAI.Responses;
 using ALICE.Server.Data;
 using ALICE.Server.Prompts;
-using ALICE.Server.Prompts.Tools;
+using ALICE.Server.Brain;
 
 namespace ALICE.Server.Services;
 
@@ -46,7 +46,7 @@ public class ChatPipeline(
     // Temporary chats only send this many earlier messages from the browser.
     private const int MaxTemporaryHistory = 20;
 
-    // Her instructions: Brain/core.md + Brain/self.md plus her tool rules (see Prompts/AliceInstructions.cs).
+    // Her instructions: Brain/core.md + Brain/self.md plus her tool rules (see Brain/Identity/AliceInstructions.cs).
     // They don't change between requests (no facts or summary in them), so OpenAI can cache them.
     private string Instructions => aliceInstructions.Text;
 
@@ -275,7 +275,7 @@ public class ChatPipeline(
             // (encrypted) reasoning back to hand it to her again during a tool round.
             IncludedProperties = { IncludedResponseProperty.ReasoningEncryptedContent },
         };
-        // Her tools (defined in Prompts/Tools/).
+        // Her tools (defined in Prompts/, and Brain/ for memory and history).
         // Run by OpenAI:
         options.Tools.Add(WebSearchTools.Tool);
         options.Tools.Add(ImageTools.Tool);

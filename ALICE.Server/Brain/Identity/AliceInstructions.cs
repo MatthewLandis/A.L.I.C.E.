@@ -1,10 +1,10 @@
-using ALICE.Server.Prompts.Tools;
+using ALICE.Server.Prompts;
 
-namespace ALICE.Server.Prompts;
+namespace ALICE.Server.Brain;
 
 // ALICE's instructions, built from her brain folder (see Brain/README.md):
 //   Brain/core.md  - fixed facts and values; only the user edits it
-//   Brain/self.md  - her personality; she rewrites it herself over time (Services/SelfModel.cs)
+//   Brain/self.md  - her personality; she rewrites it herself over time (Brain/Identity/SelfModel.cs)
 // followed by the rules for her tools. Both files are read again whenever they change (no restart needed).
 // The text stays the same between requests otherwise, so OpenAI can keep caching it (cached input is cheaper).
 public class AliceInstructions(string brainFolder, ILogger<AliceInstructions> logger)

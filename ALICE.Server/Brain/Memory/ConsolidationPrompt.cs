@@ -1,4 +1,4 @@
-namespace ALICE.Server.Prompts;
+namespace ALICE.Server.Brain;
 
 // Memory clean-up: after ALICE saves or changes a fact that shares key words with another fact,
 // a quick separate OpenAI call looks at the list and suggests MERGES. It is deliberately careful:

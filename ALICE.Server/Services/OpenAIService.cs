@@ -1,7 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using OpenAI.Responses;
 using ALICE.Server.Data;
-using ALICE.Server.Prompts;
+using ALICE.Server.Brain;
 
 namespace ALICE.Server.Services;
 
@@ -18,8 +19,22 @@ public interface IMemoryAI
 public interface IJournalAI
 {
     // input = her identity, facts, yesterday's entry and the day's messages, already put together.
-    Task<string> WriteJournal(string input);
+    // Returns the entry plus the day's disagreements (null if the reply couldn't be read).
+    Task<JournalResult?> WriteJournal(string input);
 }
+
+// What the journal call returns (shape: JournalPrompt.Schema).
+public record JournalResult(
+    [property: JsonPropertyName("entry")] string Entry,
+    [property: JsonPropertyName("disagreements")] List<FoundDisagreement> Disagreements);
+
+public record FoundDisagreement(
+    [property: JsonPropertyName("with")] string With,
+    [property: JsonPropertyName("topic")] string Topic,
+    [property: JsonPropertyName("her_position")] string HerPosition,
+    [property: JsonPropertyName("their_position")] string TheirPosition,
+    [property: JsonPropertyName("outcome")] string Outcome,
+    [property: JsonPropertyName("why")] string Why);
 
 // One suggested change from the memory clean-up: action is "update" or "forget".
 public record MemoryChange(string Action, int Id, string Fact);
@@ -88,9 +103,11 @@ public class OpenAIService(ResponsesClient client, IConfiguration config, ILogge
         return await AskSimple(SummaryPrompt.Instructions, input);
     }
 
-    // Write one day's journal entry. Medium effort: noticing patterns and her own mistakes needs some thought.
-    public Task<string> WriteJournal(string input) =>
-        AskSimple(JournalPrompt.Instructions, input, ResponseReasoningEffortLevel.Medium);
+    // Write one day's journal entry and list its disagreements.
+    // Medium effort: noticing patterns and judging her own mistakes honestly needs some thought.
+    public Task<JournalResult?> WriteJournal(string input) =>
+        AskJson<JournalResult>(JournalPrompt.Instructions, input, "journal", JournalPrompt.Schema,
+            ResponseReasoningEffortLevel.Medium);
 
     // Rewrite a summary with one fact removed. Returns null if nothing is left.
     public async Task<string?> EraseFromSummary(string summary, string fact)
@@ -168,13 +185,14 @@ public class OpenAIService(ResponsesClient client, IConfiguration config, ILogge
     }
 
     // A one-shot call whose answer is forced to match a JSON schema, then read into T.
-    private async Task<T?> AskJson<T>(string instructions, string input, string schemaName, string schema)
+    private async Task<T?> AskJson<T>(string instructions, string input, string schemaName, string schema,
+        ResponseReasoningEffortLevel? effort = null)
     {
         CreateResponseOptions options = new()
         {
             Instructions = instructions,
             InputItems = { ResponseItem.CreateUserMessageItem(input) },
-            ReasoningOptions = new() { ReasoningEffortLevel = ResponseReasoningEffortLevel.Low },
+            ReasoningOptions = new() { ReasoningEffortLevel = effort ?? ResponseReasoningEffortLevel.Low },
             TextOptions = new()
             {
                 TextFormat = ResponseTextFormat.CreateJsonSchemaFormat(

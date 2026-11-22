@@ -1,13 +1,13 @@
+using System.Text.Json;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using ALICE.Server.Data;
-using ALICE.Server.Prompts;
-using ALICE.Server.Prompts.Tools;
+using ALICE.Server.Services;
 
-namespace ALICE.Server.Services;
+namespace ALICE.Server.Brain;
 
 // ALICE's daily journal: once a day is over, she reads that day's conversations and writes down what
-// happened, what she noticed about the user, how she did, and what she's curious about (Prompts/JournalPrompt.cs).
+// happened, what she noticed about the user, how she did, and what she's curious about (Brain/Journal/JournalPrompt.cs).
 // One entry per day, only for days with at least one message from you. JournalJob runs this in the background.
 public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identity, TimeZoneInfo timeZone, ILogger<DailyJournal> logger)
 {
@@ -46,7 +46,7 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
         var messages = await db.Messages
             .Where(m => m.CreatedAt >= from && m.CreatedAt < to && (m.Role == "user" || m.Role == "alice" || m.Role == "memory"))
             .OrderBy(m => m.Id)
-            .Select(m => new DayMessage(m.ConversationId, m.Conversation.Title, m.Role, m.Text, m.CreatedAt))
+            .Select(m => new DayMessage(m.ConversationId, m.Conversation.Title, m.Role, m.Text, m.CreatedAt, m.AgentLog))
             .ToListAsync(cancel);
         int fromUser = messages.Count(m => m.Role == "user");
         if (fromUser == 0)
@@ -60,7 +60,8 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
             .FirstOrDefaultAsync(cancel);
 
         string input = BuildInput(day, identity(), MemoryTools.Describe(memories), previous, messages, timeZone);
-        string text = (await ai.WriteJournal(input)).Trim();
+        JournalResult? result = await ai.WriteJournal(input);
+        string text = (result?.Entry ?? "").Trim();
         if (text.Length == 0)
         {
             logger.LogWarning("The journal entry for {Day} came back empty; will try again later.", day);
@@ -73,9 +74,41 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
         entry.CreatedAt = DateTime.UtcNow;
         if (existing is null)
             db.JournalEntries.Add(entry);
+
+        // The day's disagreements replace any from an earlier write of this day.
+        db.Disagreements.RemoveRange(db.Disagreements.Where(d => d.Day == day));
+        var found = Disagreements(day, result!.Disagreements);
+        db.Disagreements.AddRange(found);
+
         await db.SaveChangesAsync(cancel);
-        logger.LogInformation("ALICE wrote her journal entry for {Day} ({Count} message(s) from you).", day, fromUser);
+        logger.LogInformation("ALICE wrote her journal entry for {Day} ({Count} message(s) from you, {Disagreements} disagreement(s)).",
+            day, fromUser, found.Count);
         return entry;
+    }
+
+    public const int MaxDisagreementsPerDay = 20;
+    public const int MaxFieldChars = 500;
+
+    // Turns what the model listed into rows, dropping anything malformed (unknown outcome, empty topic).
+    public static List<Disagreement> Disagreements(DateOnly day, IEnumerable<FoundDisagreement>? found)
+    {
+        static string Cut(string? s) { s = (s ?? "").Trim(); return s.Length > MaxFieldChars ? s[..MaxFieldChars] : s; }
+        return (found ?? [])
+            .Where(f => f.With is "user" or "claude"
+                        && Disagreement.Outcomes.ContainsKey(f.Outcome ?? "")
+                        && !string.IsNullOrWhiteSpace(f.Topic))
+            .Take(MaxDisagreementsPerDay)
+            .Select(f => new Disagreement
+            {
+                Day = day,
+                With = f.With,
+                Topic = Cut(f.Topic),
+                HerPosition = Cut(f.HerPosition),
+                TheirPosition = Cut(f.TheirPosition),
+                Outcome = f.Outcome,
+                Why = Cut(f.Why),
+            })
+            .ToList();
     }
 
     // The start and end of a local day, in UTC (that's how messages are stored).
@@ -110,7 +143,10 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
                 string body = m.Text.Length > MaxCharsPerMessage ? m.Text[..MaxCharsPerMessage] + " …(cut)" : m.Text;
                 string time = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(m.CreatedAt, DateTimeKind.Utc), timeZone).ToString("HH:mm");
                 string who = m.Role switch { "user" => "User", "alice" => "ALICE", _ => "[memory]" };
-                string line = $"[{time}] {who}: {ReferenceData.Clean(body)}\n";
+                string line = "";
+                foreach (string note in SecondOpinions(m.AgentLog))
+                    line += $"[{time}] Claude (second opinion on my draft): {ReferenceData.Clean(note)}\n";
+                line += $"[{time}] {who}: {ReferenceData.Clean(body)}\n";
                 text.Append(line);
                 used += line.Length;
                 shown++;
@@ -120,10 +156,46 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
             text.Append($"\n(…{messages.Count - shown} more message(s) that day not shown: too long to read in full)\n");
         return text.Append("</messages>").ToString();
     }
+
+    // Claude's second opinions saved with one of her replies (the "second_opinion" events in AgentLog;
+    // only saved when Claude added something or disagreed), as one line each: verdict, note and points.
+    public static List<string> SecondOpinions(string? agentLog)
+    {
+        var notes = new List<string>();
+        if (string.IsNullOrWhiteSpace(agentLog))
+            return notes;
+        try
+        {
+            using JsonDocument json = JsonDocument.Parse(agentLog);
+            if (json.RootElement.ValueKind != JsonValueKind.Array)
+                return notes;
+            foreach (JsonElement e in json.RootElement.EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Object || Str(e, "type") != "second_opinion")
+                    continue;
+                string note = $"{Str(e, "verdict")}. {Str(e, "note")}".Trim();
+                if (e.TryGetProperty("points", out JsonElement points) && points.ValueKind == JsonValueKind.Array)
+                    foreach (JsonElement p in points.EnumerateArray())
+                        note += $" [{Str(p, "severity")}] {Str(p, "claim")}: {Str(p, "issue")}";
+                notes.Add(note.Length > MaxCharsPerMessage ? note[..MaxCharsPerMessage] + " …(cut)" : note);
+            }
+        }
+        catch (JsonException) { }   // an unreadable log just means no notes
+        return notes;
+    }
+
+    // Reads a text property whatever its casing ("note" or "Note"): the log is written with web (camelCase) names.
+    private static string Str(JsonElement e, string name)
+    {
+        foreach (JsonProperty p in e.EnumerateObject())
+            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
+                return p.Value.GetString() ?? "";
+        return "";
+    }
 }
 
-// One message as the journal reads it.
-public record DayMessage(int ConversationId, string Title, string Role, string Text, DateTime CreatedAt);
+// One message as the journal reads it. AgentLog: only on her replies, where Claude's second opinion is saved.
+public record DayMessage(int ConversationId, string Title, string Role, string Text, DateTime CreatedAt, string? AgentLog = null);
 
 // Runs in the background while the server is up: once an hour it checks whether any finished day still
 // needs a journal entry (usually just yesterday, shortly after midnight) and writes it.

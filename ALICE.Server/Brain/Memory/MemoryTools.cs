@@ -1,10 +1,10 @@
 using OpenAI.Responses;
 using ALICE.Server.Data;
 
-namespace ALICE.Server.Prompts.Tools;
+namespace ALICE.Server.Brain;
 
 // The tools ALICE can call to manage her long-term memory.
-// The server runs them (see Services/MemoryService.cs) against the Memories table.
+// The server runs them (see Brain/Memory/MemoryService.cs) against the Memories table.
 //
 // strictModeEnabled: true makes OpenAI follow each JSON schema exactly, so the server
 // always gets the fields it expects. Strict mode needs every property listed in
