@@ -135,16 +135,33 @@ public class AliceInstructionsTests : IDisposable
     private AliceInstructions Instructions() => new(brain, NullLogger<AliceInstructions>.Instance);
 
     [Fact]
-    public void Uses_core_then_self_then_the_tool_rules()
+    public void Uses_core_then_the_tool_rules_then_self_last()
     {
         Write("core.md", "You are ALICE. Be honest.");
         Write("self.md", "I like rocks.");
 
         string text = Instructions().Text;
 
+        // Her voice comes last, where models weigh instructions most.
         Assert.StartsWith("You are ALICE. Be honest.", text);
-        Assert.True(text.IndexOf(AliceInstructions.SelfHeading) < text.IndexOf("I like rocks."));
-        Assert.EndsWith(AliceInstructions.ToolRules, text);
+        Assert.True(text.IndexOf(AliceInstructions.ToolRules) < text.IndexOf(AliceInstructions.SelfHeading));
+        Assert.EndsWith(AliceInstructions.SelfHeading + "\n\nI like rocks.", text);
+    }
+
+    [Fact]
+    public void Without_self_md_the_tool_rules_come_last()
+    {
+        Write("core.md", "Core only.");
+        Assert.EndsWith(AliceInstructions.ToolRules, Instructions().Text);
+    }
+
+    [Fact]
+    public void The_real_self_md_has_a_voice_with_examples()
+    {
+        string self = File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", AliceInstructions.BrainFolder, AliceInstructions.SelfFile));
+        Assert.Contains("## How you speak", self);
+        Assert.Contains("ALICE:", self);   // example replies, the most reliable way to set a voice
+        Assert.True(self.Length <= SelfModel.MaxChars, $"self.md is {self.Length} characters; the limit is {SelfModel.MaxChars}.");
     }
 
     [Fact]
@@ -196,6 +213,52 @@ public class AliceInstructionsTests : IDisposable
         string core = File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", AliceInstructions.BrainFolder, AliceInstructions.CoreFile));
         Assert.Contains("read_own_files", core);
         Assert.Contains("Honesty over approval", core);
+    }
+
+    [Fact]
+    public void Voice_examples_are_read_from_self_md()
+    {
+        string self = """
+            ## How you speak
+            User: not an example (wrong section)
+            ALICE: no
+
+            ## How you sound (examples)
+
+            User: what's 2 + 2?
+            ALICE: Four. Even the stones knew that.
+
+            User: I'll start tomorrow.
+            ALICE: Tomorrow: the most crowded city in history.
+            What's the smallest piece you could do tonight?
+
+            User: a question with no answer
+
+            ## Something else
+            User: also not an example
+            ALICE: no
+            """;
+
+        var examples = AliceInstructions.ParseVoiceExamples(self);
+
+        Assert.Equal(2, examples.Count);
+        Assert.Equal(new VoiceExample("what's 2 + 2?", "Four. Even the stones knew that."), examples[0]);
+        Assert.Equal("Tomorrow: the most crowded city in history.\nWhat's the smallest piece you could do tonight?", examples[1].Alice);
+    }
+
+    [Fact]
+    public void No_examples_section_means_no_examples()
+    {
+        Assert.Empty(AliceInstructions.ParseVoiceExamples("Just a personality."));
+        Assert.Empty(AliceInstructions.ParseVoiceExamples(null));
+    }
+
+    [Fact]
+    public void The_real_self_md_examples_are_picked_up()
+    {
+        Write("core.md", "Core.");
+        Write("self.md", File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", AliceInstructions.BrainFolder, AliceInstructions.SelfFile)));
+        Assert.InRange(Instructions().VoiceExamples.Count, 2, AliceInstructions.MaxVoiceExamples);
     }
 
     // Starts from this test file's own folder (the tests may run from a build folder elsewhere).

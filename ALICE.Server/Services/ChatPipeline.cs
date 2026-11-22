@@ -176,6 +176,7 @@ public class ChatPipeline(
             [
                 ResponseItem.CreateUserMessageItem(referenceData),
             ];
+            AddVoiceExamples(input);
             foreach (var m in recent)
             {
                 if (m.Role == "alice" && repliesWithImages.Contains(m.Id))
@@ -228,6 +229,26 @@ public class ChatPipeline(
         }
     }
 
+    // The example exchanges from self.md, sent as a short practice conversation right after her reference data,
+    // so the real conversation starts with her voice already set (see AliceInstructions.VoiceExamples).
+    // They are never saved and the journal never sees them.
+    public const string VoiceExamplesNote =
+        "Before the real conversation: a few practice exchanges that show your voice. They never happened; " +
+        "don't mention or refer to them. The real conversation starts after them.";
+
+    private void AddVoiceExamples(List<ResponseItem> input)
+    {
+        var examples = aliceInstructions.VoiceExamples;
+        if (examples.Count == 0)
+            return;
+        input.Add(ResponseItem.CreateUserMessageItem(VoiceExamplesNote));
+        foreach (VoiceExample e in examples)
+        {
+            input.Add(ResponseItem.CreateUserMessageItem(e.User));
+            input.Add(ResponseItem.CreateAssistantMessageItem(e.Alice));
+        }
+    }
+
     // Her newest journal entry (usually yesterday's), or null if she hasn't written one yet.
     private Task<JournalEntry?> LatestJournal() =>
         db.JournalEntries.OrderByDescending(j => j.Day).FirstOrDefaultAsync();
@@ -243,6 +264,7 @@ public class ChatPipeline(
         [
             ResponseItem.CreateUserMessageItem(referenceData),
         ];
+        AddVoiceExamples(input);
         foreach (var item in (request.History ?? []).TakeLast(MaxTemporaryHistory))
         {
             if (item.Role == "alice")
