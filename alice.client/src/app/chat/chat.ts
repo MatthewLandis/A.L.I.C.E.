@@ -8,6 +8,7 @@ import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons, copyText } from './copy-buttons';
 import { Sidebar } from './sidebar';
+import { ImageViewer, ViewedImage } from './image-viewer';
 import { applyAgentEvent, groupWork, isAgentEvent, toolSummary, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
 import { Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, SecondOpinionMode, StreamEvent, UndoState } from '../interfaces/interfaces';
@@ -18,7 +19,7 @@ const SECOND_OPINION_KEY = 'alice.secondOpinion';
 
 @Component({
   selector: 'app-chat',
-  imports: [DatePipe, FormsModule, MarkdownPipe, RouterLink, CopyButtons, Sidebar], // step 2: hands them to the HTML
+  imports: [DatePipe, FormsModule, MarkdownPipe, RouterLink, CopyButtons, Sidebar, ImageViewer], // step 2: hands them to the HTML
   templateUrl: './chat.html',
   styleUrl: './chat.css',
 })
@@ -35,6 +36,14 @@ export class Chat {
   readonly pending = signal<PendingAttachment[]>([]); // files added but not sent yet
   readonly attachError = signal('');                  // e.g. "too big"
   readonly acceptedFiles = ACCEPTED_FILES;            // for the file picker
+
+  // ---- Full-screen image viewer (click an image) ----
+  readonly viewing = signal<ViewedImage | null>(null); // the image open right now (null = none)
+
+  // name: the file name Save uses. ALICE's images come from /api/images/12 → "alice-image-12.webp".
+  viewImage(url: string, name?: string) {
+    this.viewing.set({ url, name: name ?? `alice-image-${url.split('/').pop()}.webp` });
+  }
 
   // ---- The "Thinking… 12s" timer ----
   private readonly startedAt = signal<number | null>(null); // when you pressed Send (null = not waiting)

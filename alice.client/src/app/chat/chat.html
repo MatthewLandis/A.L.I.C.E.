@@ -206,7 +206,10 @@
         </div>
         }
         @if (msg.imageUrl) {
-        <img [src]="msg.imageUrl" alt="Image created by ALICE" />
+        <!-- Click to see it full screen, with Copy and Save. -->
+        <button type="button" class="image-button" (click)="viewImage(msg.imageUrl)" title="View full size">
+          <img [src]="msg.imageUrl" alt="Image created by ALICE" />
+        </button>
         }
         <div class="message-actions">
           <!-- Copy and Regenerate once she has finished (Regenerate only on her newest reply). -->
@@ -226,7 +229,7 @@
         <div class="attachments">
           @for (file of msg.attachments; track $index) {
           @if (file.contentType.startsWith('image/')) {
-          <a [href]="file.url" target="_blank" rel="noopener"><img class="thumb" [src]="file.url" [alt]="file.name" /></a>
+          <button type="button" class="image-button" (click)="viewImage(file.url, file.name)" title="View full size"><img class="thumb" [src]="file.url" [alt]="file.name" /></button>
           } @else {
           <a class="file-chip" [href]="file.url" [attr.download]="file.name">📄 {{ file.name }}</a>
           }
@@ -251,7 +254,10 @@
         <p class="bubble">{{ msg.text }}</p>
         }
         @if (msg.imageUrl) {
-        <img [src]="msg.imageUrl" alt="Image created by ALICE" />
+        <!-- Click to see it full screen, with Copy and Save. -->
+        <button type="button" class="image-button" (click)="viewImage(msg.imageUrl)" title="View full size">
+          <img [src]="msg.imageUrl" alt="Image created by ALICE" />
+        </button>
         }
         <div class="message-actions">
           @if (canAnswerAgain($index)) {
@@ -304,4 +310,9 @@
     }
   </form>
 </section>
+
+<!-- The full-screen image viewer, while an image is open. -->
+@if (viewing(); as image) {
+<app-image-viewer [image]="image" (closed)="viewing.set(null)" />
+}
 </div>

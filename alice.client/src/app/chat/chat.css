@@ -832,3 +832,12 @@ form button.attach:hover {
     margin-left: 0;
   }
 }
+
+/* Images you can click to view full screen (ALICE's images and your attached pictures). */
+.image-button {
+  display: block;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+}
