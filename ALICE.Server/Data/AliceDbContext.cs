@@ -11,6 +11,7 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
     public DbSet<Memory> Memories => Set<Memory>();
     public DbSet<Image> Images => Set<Image>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
+    public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -42,6 +43,9 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
         modelBuilder.Entity<Message>().Property(m => m.RequestId).HasMaxLength(64);
         modelBuilder.Entity<Message>().Property(m => m.CostUsd).HasPrecision(12, 6);
         modelBuilder.Entity<Message>().Property(m => m.AgentLog).HasColumnType("jsonb");
+
+        // One journal entry per day.
+        modelBuilder.Entity<JournalEntry>().HasIndex(j => j.Day).IsUnique();
 
         if (Database.IsNpgsql())
         {

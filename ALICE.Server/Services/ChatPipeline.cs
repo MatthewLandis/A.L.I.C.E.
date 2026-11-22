@@ -169,7 +169,7 @@ public class ChatPipeline(
                 .Select(a => new Attachment { Id = a.Id, MessageId = a.MessageId, FileName = a.FileName, ContentType = a.ContentType })
                 .ToListAsync();   // (no file bytes loaded)
 
-            string referenceData = ReferenceData.Build(MemoryTools.Describe(memories), conversation.Summary);
+            string referenceData = ReferenceData.Build(MemoryTools.Describe(memories), conversation.Summary, await LatestJournal());
             consultContext = ConsultContext(referenceData,
                 recent.Where(m => m.Role is "user" or "alice").Select(m => new HistoryItem(m.Role, m.Text)));
             List<ResponseItem> input =
@@ -228,11 +228,15 @@ public class ChatPipeline(
         }
     }
 
+    // Her newest journal entry (usually yesterday's), or null if she hasn't written one yet.
+    private Task<JournalEntry?> LatestJournal() =>
+        db.JournalEntries.OrderByDescending(j => j.Day).FirstOrDefaultAsync();
+
     // A temporary chat: ALICE can read her facts and search, but nothing is written to the database.
     private async Task<ChatResponse> HandleTemporary(ChatRequest request, List<Attachment> uploads, Func<string, Task>? onDelta)
     {
         var memories = await db.Memories.OrderBy(m => m.Id).ToListAsync();
-        string referenceData = ReferenceData.Build(MemoryTools.Describe(memories), null);
+        string referenceData = ReferenceData.Build(MemoryTools.Describe(memories), null, await LatestJournal());
         consultContext = ConsultContext(referenceData,
             (request.History ?? []).TakeLast(MaxTemporaryHistory).Append(new HistoryItem("user", request.Message)));
         List<ResponseItem> input =

@@ -62,6 +62,16 @@ builder.Services.AddSingleton(sp => new ALICE.Server.Prompts.AliceInstructions(
     sp.GetRequiredService<ILogger<ALICE.Server.Prompts.AliceInstructions>>()));
 builder.Services.AddSingleton(new SelfFiles(Path.Combine(builder.Environment.ContentRootPath, "..")));
 
+// ALICE's daily journal: after each day, she writes down what she noticed (Services/DailyJournal.cs).
+// Days follow this computer's time zone.
+builder.Services.AddScoped(sp => new DailyJournal(
+    sp.GetRequiredService<AliceDbContext>(),
+    sp.GetRequiredService<OpenAIService>(),
+    () => sp.GetRequiredService<ALICE.Server.Prompts.AliceInstructions>().Identity,
+    TimeZoneInfo.Local,
+    sp.GetRequiredService<ILogger<DailyJournal>>()));
+builder.Services.AddHostedService<JournalJob>();
+
 // One shared set of per-conversation locks for the whole server.
 builder.Services.AddSingleton<ConversationLocks>();
 

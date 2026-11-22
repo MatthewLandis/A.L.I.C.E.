@@ -14,6 +14,13 @@ public interface IMemoryAI
     Task<string?> EraseFromSummary(string summary, string fact);
 }
 
+// The AI call DailyJournal needs (an interface so tests can use a fake).
+public interface IJournalAI
+{
+    // input = her identity, facts, yesterday's entry and the day's messages, already put together.
+    Task<string> WriteJournal(string input);
+}
+
 // One suggested change from the memory clean-up: action is "update" or "forget".
 public record MemoryChange(string Action, int Id, string Fact);
 // A message to check for erasing, and the model's answer for it.
@@ -24,7 +31,7 @@ public record Redaction(int Id, string Text, bool Changed);
 // - set the model and "don't store" in one place
 // - add up the tokens used during one request (to log them, store them, and estimate the cost)
 // One instance per request (registered as "scoped" in Program.cs).
-public class OpenAIService(ResponsesClient client, IConfiguration config, ILogger<OpenAIService> logger) : IMemoryAI
+public class OpenAIService(ResponsesClient client, IConfiguration config, ILogger<OpenAIService> logger) : IMemoryAI, IJournalAI
 {
     private readonly string model = config["OpenAI:Model"]!;
 
@@ -80,6 +87,10 @@ public class OpenAIService(ResponsesClient client, IConfiguration config, ILogge
         string input = $"Current summary:\n{summary ?? "(empty)"}\n\nOlder messages:\n{transcript}";
         return await AskSimple(SummaryPrompt.Instructions, input);
     }
+
+    // Write one day's journal entry. Medium effort: noticing patterns and her own mistakes needs some thought.
+    public Task<string> WriteJournal(string input) =>
+        AskSimple(JournalPrompt.Instructions, input, ResponseReasoningEffortLevel.Medium);
 
     // Rewrite a summary with one fact removed. Returns null if nothing is left.
     public async Task<string?> EraseFromSummary(string summary, string fact)
@@ -143,14 +154,14 @@ public class OpenAIService(ResponsesClient client, IConfiguration config, ILogge
         }
     }
 
-    // A one-shot call with no tools (summaries).
-    private async Task<string> AskSimple(string instructions, string input)
+    // A one-shot call with no tools (summaries, journal entries).
+    private async Task<string> AskSimple(string instructions, string input, ResponseReasoningEffortLevel? effort = null)
     {
         CreateResponseOptions options = new()
         {
             Instructions = instructions,
             InputItems = { ResponseItem.CreateUserMessageItem(input) },
-            ReasoningOptions = new() { ReasoningEffortLevel = ResponseReasoningEffortLevel.Low },
+            ReasoningOptions = new() { ReasoningEffortLevel = effort ?? ResponseReasoningEffortLevel.Low },
         };
         ResponseResult response = await RespondAsync(options);
         return response.GetOutputText();

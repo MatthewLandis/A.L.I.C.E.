@@ -28,6 +28,7 @@ public class AliceInstructions(string identityFile, ILogger<AliceInstructions> l
     private readonly Lock gate = new();
     private DateTime loadedWriteTime;
     private string? text;
+    private string identity = "";
 
     public string Text
     {
@@ -38,10 +39,24 @@ public class AliceInstructions(string identityFile, ILogger<AliceInstructions> l
                 DateTime written = File.Exists(identityFile) ? File.GetLastWriteTimeUtc(identityFile) : DateTime.MinValue;
                 if (text is null || written != loadedWriteTime)
                 {
-                    text = Build(ReadIdentity());
+                    identity = ReadIdentity();
+                    text = Build(identity);
                     loadedWriteTime = written;
                 }
                 return text;
+            }
+        }
+    }
+
+    // Just who she is (ALICE.md), without the tool rules. Used by her journal.
+    public string Identity
+    {
+        get
+        {
+            lock (gate)
+            {
+                _ = Text;   // reloads ALICE.md if it changed
+                return identity;
             }
         }
     }
