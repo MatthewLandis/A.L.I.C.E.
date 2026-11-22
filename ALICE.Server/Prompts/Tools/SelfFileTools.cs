@@ -14,7 +14,7 @@ public static class SelfFileTools
         functionDescription:
             "Look at your own project's files (read-only): list a folder, or read a text file. Use it to explain " +
             "who you are, what you can do, and how you work. Paths are relative to your project folder, " +
-            "e.g. \"\" (the top), \"ALICE.Server/Services\", \"ALICE.Server/Identity/ALICE.md\". " +
+            "e.g. \"\" (the top), \"ALICE.Server/Services\", \"ALICE.Server/Brain/self.md\". " +
             "Settings files with keys, the user's attachments, and build folders can't be read.",
         functionParameters: BinaryData.FromString("""
             {

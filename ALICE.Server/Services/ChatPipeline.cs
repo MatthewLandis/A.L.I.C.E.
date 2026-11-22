@@ -46,7 +46,7 @@ public class ChatPipeline(
     // Temporary chats only send this many earlier messages from the browser.
     private const int MaxTemporaryHistory = 20;
 
-    // Her instructions: Identity/ALICE.md plus her tool rules (see Prompts/AliceInstructions.cs).
+    // Her instructions: Brain/core.md + Brain/self.md plus her tool rules (see Prompts/AliceInstructions.cs).
     // They don't change between requests (no facts or summary in them), so OpenAI can cache them.
     private string Instructions => aliceInstructions.Text;
 

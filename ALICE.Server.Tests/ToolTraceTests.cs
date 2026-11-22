@@ -8,8 +8,8 @@ public class ToolTraceTests
     [Fact]
     public void File_reads_and_listings_show_the_path()
     {
-        var read = ToolTrace.Describe("read_own_files", Test.Args("""{"action":"read","path":"ALICE.Server\\Identity\\ALICE.md","start_line":1}"""));
-        Assert.Equal(("read_file", "Read file", "ALICE.Server/Identity/ALICE.md"), (read.Tool, read.Label, read.Detail));
+        var read = ToolTrace.Describe("read_own_files", Test.Args("""{"action":"read","path":"ALICE.Server\\Brain\\self.md","start_line":1}"""));
+        Assert.Equal(("read_file", "Read file", "ALICE.Server/Brain/self.md"), (read.Tool, read.Label, read.Detail));
 
         var list = ToolTrace.Describe("read_own_files", Test.Args("""{"action":"list","path":"","start_line":1}"""));
         Assert.Equal(("list_folder", "Listed folder", "(project folder)"), (list.Tool, list.Label, list.Detail));

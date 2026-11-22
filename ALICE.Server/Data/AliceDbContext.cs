@@ -12,6 +12,7 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
     public DbSet<Image> Images => Set<Image>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
+    public DbSet<SelfVersion> SelfVersions => Set<SelfVersion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -56,10 +56,15 @@ builder.Services.AddSingleton<IClaudeCritic>(sp =>
     var client = string.IsNullOrWhiteSpace(key) ? null : new Anthropic.AnthropicClient { ApiKey = key };
     return new ClaudeCritic(client, agentSettings, criticSettings, sp.GetRequiredService<ILogger<ClaudeCritic>>());
 });
-// ALICE's identity (Identity/ALICE.md, re-read when it changes) and her read-only view of her own project.
+// ALICE's identity: Brain/core.md (yours, fixed) + Brain/self.md (hers, evolving), re-read when they change.
+// SelfModel is how self.md gets changed, keeping every version. Also her read-only view of her own project.
 builder.Services.AddSingleton(sp => new ALICE.Server.Prompts.AliceInstructions(
-    Path.Combine(builder.Environment.ContentRootPath, ALICE.Server.Prompts.AliceInstructions.IdentityPath),
+    Path.Combine(builder.Environment.ContentRootPath, ALICE.Server.Prompts.AliceInstructions.BrainFolder),
     sp.GetRequiredService<ILogger<ALICE.Server.Prompts.AliceInstructions>>()));
+builder.Services.AddScoped(sp => new SelfModel(
+    sp.GetRequiredService<AliceDbContext>(),
+    sp.GetRequiredService<ALICE.Server.Prompts.AliceInstructions>().SelfPath,
+    sp.GetRequiredService<ILogger<SelfModel>>()));
 builder.Services.AddSingleton(new SelfFiles(Path.Combine(builder.Environment.ContentRootPath, "..")));
 
 // ALICE's daily journal: after each day, she writes down what she noticed (Services/DailyJournal.cs).
@@ -82,6 +87,14 @@ builder.Services.AddDbContext<AliceDbContext>(options =>
         npgsql => npgsql.UseVector()));   // lets EF Core read and write pgvector columns
 
 var app = builder.Build();
+
+// Record self.md as a version if it's new or was edited by hand while the server was off.
+// If the database isn't reachable yet, this just tries again before her next self change.
+using (var scope = app.Services.CreateScope())
+{
+    try { await scope.ServiceProvider.GetRequiredService<SelfModel>().Sync(); }
+    catch (Exception ex) { app.Logger.LogWarning("Couldn't record self.md's version at startup: {Reason}", ex.Message); }
+}
 
 app.UseDefaultFiles();
 app.MapStaticAssets();

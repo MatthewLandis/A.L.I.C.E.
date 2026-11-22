@@ -236,6 +236,34 @@ namespace ALICE.Server.Migrations
                     b.ToTable("Messages");
                 });
 
+            modelBuilder.Entity("ALICE.Server.Data.SelfVersion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SelfVersions");
+                });
+
             modelBuilder.Entity("ALICE.Server.Data.Attachment", b =>
                 {
                     b.HasOne("ALICE.Server.Data.Message", "Message")

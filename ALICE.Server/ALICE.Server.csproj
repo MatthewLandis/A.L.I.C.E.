@@ -28,8 +28,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- ALICE's identity and personality: read at runtime, so it ships next to the server. -->
-    <None Update="Identity\ALICE.md" CopyToOutputDirectory="PreserveNewest" />
+    <!-- ALICE's brain (core.md, self.md, README.md): read at runtime, so it ships next to the server. -->
+    <None Update="Brain\*.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

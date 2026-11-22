@@ -13,7 +13,7 @@ public class SelfFilesTests : IDisposable
 
     public SelfFilesTests()
     {
-        Write("ALICE.Server/Identity/ALICE.md", "# A.L.I.C.E.\nYou are ALICE.");
+        Write("ALICE.Server/Brain/self.md", "# A.L.I.C.E.\nYou are ALICE.");
         Write("ALICE.Server/Services/MemoryService.cs", "class MemoryService {}");
         Write("ALICE.Server/appsettings.json", "{\"OpenAI\":{\"ApiKey\":\"sk-secret\"}}");
         Write("ALICE.Server/appsettings.Development.json", "{}");
@@ -38,9 +38,9 @@ public class SelfFilesTests : IDisposable
     [Fact]
     public void Reads_her_identity_file()
     {
-        string text = files.Read("ALICE.Server/Identity/ALICE.md");
+        string text = files.Read("ALICE.Server/Brain/self.md");
         Assert.Contains("You are ALICE.", text);
-        Assert.StartsWith("<file path=\"ALICE.Server/Identity/ALICE.md\"", text);
+        Assert.StartsWith("<file path=\"ALICE.Server/Brain/self.md\"", text);
     }
 
     [Fact]
@@ -116,54 +116,86 @@ public class SelfFilesTests : IDisposable
     }
 }
 
-// Identity/ALICE.md becomes the start of her instructions; her tool rules always follow it.
-public class AliceInstructionsTests
+// Brain/core.md then Brain/self.md become the start of her instructions; her tool rules always follow.
+public class AliceInstructionsTests : IDisposable
 {
-    [Fact]
-    public void Uses_the_identity_file_then_the_tool_rules()
-    {
-        string file = Path.GetTempFileName();
-        try
-        {
-            File.WriteAllText(file, "You are ALICE, and you like rocks.");
-            string text = new AliceInstructions(file, NullLogger<AliceInstructions>.Instance).Text;
+    private readonly string brain = Path.Combine(Path.GetTempPath(), "alice-brain-" + Guid.NewGuid().ToString("N"));
 
-            Assert.StartsWith("You are ALICE, and you like rocks.", text);
-            Assert.EndsWith(AliceInstructions.ToolRules, text);
-        }
-        finally { File.Delete(file); }
+    public AliceInstructionsTests() => Directory.CreateDirectory(brain);
+    public void Dispose() => Directory.Delete(brain, recursive: true);
+
+    private void Write(string file, string text, int secondsLater = 0)
+    {
+        string path = Path.Combine(brain, file);
+        File.WriteAllText(path, text);
+        if (secondsLater > 0)
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(secondsLater));   // a clearly newer write
+    }
+
+    private AliceInstructions Instructions() => new(brain, NullLogger<AliceInstructions>.Instance);
+
+    [Fact]
+    public void Uses_core_then_self_then_the_tool_rules()
+    {
+        Write("core.md", "You are ALICE. Be honest.");
+        Write("self.md", "I like rocks.");
+
+        string text = Instructions().Text;
+
+        Assert.StartsWith("You are ALICE. Be honest.", text);
+        Assert.True(text.IndexOf(AliceInstructions.SelfHeading) < text.IndexOf("I like rocks."));
+        Assert.EndsWith(AliceInstructions.ToolRules, text);
     }
 
     [Fact]
-    public void Picks_up_edits_without_a_restart()
+    public void Identity_has_core_and_self_but_no_tool_rules()
     {
-        string file = Path.GetTempFileName();
-        try
-        {
-            var instructions = new AliceInstructions(file, NullLogger<AliceInstructions>.Instance);
-            File.WriteAllText(file, "Version one.");
-            Assert.StartsWith("Version one.", instructions.Text);
+        Write("core.md", "Core.");
+        Write("self.md", "Self.");
 
-            File.WriteAllText(file, "Version two.");
-            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5));   // a clearly newer write
-            Assert.StartsWith("Version two.", instructions.Text);
-        }
-        finally { File.Delete(file); }
+        string identity = Instructions().Identity;
+
+        Assert.StartsWith("Core.", identity);
+        Assert.EndsWith("Self.", identity);
+        Assert.DoesNotContain(ReferenceData.Rules, identity);
     }
 
     [Fact]
-    public void Falls_back_to_a_minimal_identity_when_the_file_is_missing()
+    public void Picks_up_edits_to_either_file_without_a_restart()
     {
-        string text = new AliceInstructions(Path.Combine(Path.GetTempPath(), "no-such-alice.md"), NullLogger<AliceInstructions>.Instance).Text;
-        Assert.StartsWith(AliceInstructions.FallbackIdentity, text);
+        Write("core.md", "Core one.");
+        Write("self.md", "Self one.");
+        var instructions = Instructions();
+        Assert.Contains("Self one.", instructions.Text);
+
+        Write("self.md", "Self two.", secondsLater: 5);
+        Assert.Contains("Self two.", instructions.Text);
+
+        Write("core.md", "Core two.", secondsLater: 10);
+        Assert.StartsWith("Core two.", instructions.Text);
     }
 
     [Fact]
-    public void The_real_identity_file_tells_her_to_read_her_files()
+    public void Without_self_md_she_is_just_her_core()
     {
-        string repo = FindRepo();
-        string identity = File.ReadAllText(Path.Combine(repo, "ALICE.Server", AliceInstructions.IdentityPath));
-        Assert.Contains("read_own_files", identity);
+        Write("core.md", "Core only.");
+        string text = Instructions().Text;
+        Assert.StartsWith("Core only.", text);
+        Assert.DoesNotContain(AliceInstructions.SelfHeading, text);
+    }
+
+    [Fact]
+    public void Falls_back_to_a_minimal_identity_when_core_is_missing()
+    {
+        Assert.StartsWith(AliceInstructions.FallbackIdentity, Instructions().Text);
+    }
+
+    [Fact]
+    public void The_real_core_tells_her_to_read_her_files_and_keeps_her_honest()
+    {
+        string core = File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", AliceInstructions.BrainFolder, AliceInstructions.CoreFile));
+        Assert.Contains("read_own_files", core);
+        Assert.Contains("Honesty over approval", core);
     }
 
     // Starts from this test file's own folder (the tests may run from a build folder elsewhere).
