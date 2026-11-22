@@ -1,0 +1,79 @@
+/* Basic layout only, in the same style as the Memory page. Restyle as you like. */
+section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+}
+
+.week,
+.entry {
+  width: 100%;
+  max-width: 700px;
+}
+
+.week ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.week li {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.entry {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.entry header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+
+.entry h2 {
+  margin: 0;
+}
+
+.entry button {
+  margin-left: auto;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.entry button:hover:not(:disabled) {
+  background: var(--surface-strong);
+}
+
+.disagreement {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--border);
+}
+
+.disagreement p {
+  margin: 4px 0;
+}
+
+/* The one outcome worth noticing at a glance: giving in without a reason. */
+.she_gave_in {
+  font-weight: 600;
+}
+
+header p,
+small {
+  color: var(--text-faded);
+}

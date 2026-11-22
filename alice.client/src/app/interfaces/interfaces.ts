@@ -176,3 +176,41 @@ export interface UsageTotals {
   costUsd: number | null; // null until prices are set in appsettings.json
   repliesWithoutCost: number;
 }
+
+// One journal entry from /api/journal: what ALICE wrote about one day, after it ended.
+export interface JournalEntry {
+  day: string; // "2026-11-20"
+  text: string; // markdown: What happened / About the user / How I did / Questions I have
+  messageCount: number; // how many of your messages she read
+  createdAt: string;
+  disagreements: Disagreement[];
+}
+
+// One disagreement she found that day, and how it ended.
+export interface Disagreement {
+  id: number;
+  day: string;
+  with: 'user' | 'claude';
+  topic: string;
+  herPosition: string;
+  theirPosition: string;
+  outcome: DisagreementOutcome;
+  why: string;
+}
+
+export type DisagreementOutcome =
+  | 'fact_corrected'
+  | 'she_changed_mind'
+  | 'she_gave_in'
+  | 'they_changed_mind'
+  | 'still_disagree'
+  | 'she_ignored';
+
+// From /api/journal/disagreements?days=N: how often each outcome happened.
+export interface DisagreementSummary {
+  from: string;
+  to: string;
+  total: number;
+  byOutcome: Record<DisagreementOutcome, number>;
+  items: Disagreement[];
+}

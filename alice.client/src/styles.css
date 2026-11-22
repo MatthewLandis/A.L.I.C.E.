@@ -178,3 +178,9 @@ a {
     opacity: 1;
   }
 }
+
+/* Journal entries (Journal page) are Markdown too: keep her section headings smaller than the date. */
+.journal-text h2 {
+  margin-top: 1em;
+  font-size: 1.05em;
+}
