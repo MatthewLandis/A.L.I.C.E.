@@ -3,7 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { JournalPage } from './journal-page';
-import { DisagreementSummary, JournalEntry } from '../interfaces/interfaces';
+import { DisagreementSummary, JournalEntry, Reflection } from '../interfaces/interfaces';
 
 describe('JournalPage', () => {
   let http: HttpTestingController;
@@ -36,10 +36,17 @@ describe('JournalPage', () => {
     items: entry.disagreements,
   };
 
-  function create() {
+  const reflection: Reflection = {
+    id: 1, weekStart: '2026-11-16', weekEnd: '2026-11-22', text: '## What I noticed\n- I folded twice.',
+    changed: true, reason: 'I gave in twice this week.', entryCount: 5, createdAt: '2026-11-23T08:00:00Z',
+    previousVersionId: 3, before: 'You are ALICE.', after: "You are ALICE. You don't fold.", isCurrent: true,
+  };
+
+  function create(reflections: Reflection[] = [reflection]) {
     const fixture = TestBed.createComponent(JournalPage);
     http.expectOne('/api/journal').flush([entry]);
     http.expectOne((r) => r.url === '/api/journal/disagreements').flush(week);
+    http.expectOne('/api/reflections').flush(reflections);
     fixture.detectChanges();
     return fixture;
   }
@@ -78,5 +85,39 @@ describe('JournalPage', () => {
     page.rewrite(entry);
     http.expectOne('/api/journal/2026-11-18').flush("That day isn't over yet.", { status: 400, statusText: 'Bad Request' });
     expect(page.message()).toBe("That day isn't over yet.");
+  });
+
+  it('shows a weekly reflection and the change she made to self.md', () => {
+    const text: string = create().nativeElement.textContent;
+    expect(text).toContain('Week of November 16 – November 22');
+    expect(text).toContain('I folded twice.');
+    expect(text).toContain('I gave in twice this week.');
+    expect(text).toContain("You don't fold.");
+    expect(text).toContain('Undo this change');
+  });
+
+  it('says so when she kept her personality, and offers no undo', () => {
+    const text: string = create([{ ...reflection, changed: false, reason: '', previousVersionId: null, before: null, after: null, isCurrent: false }])
+      .nativeElement.textContent;
+    expect(text).toContain("She didn't change her personality this week.");
+    expect(text).not.toContain('Undo this change');
+  });
+
+  it('undoes her change only after you confirm, by rolling self.md back to the version before', () => {
+    const page = create().componentInstance;
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    page.undo(reflection);
+    http.expectNone('/api/self/rollback/3');
+
+    confirmSpy.mockReturnValue(true);
+    page.undo(reflection);
+    const req = http.expectOne('/api/self/rollback/3');
+    expect(req.request.method).toBe('POST');
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    http.expectOne('/api/reflections').flush([{ ...reflection, isCurrent: false }]);
+
+    expect(page.reflections()[0].isCurrent).toBe(false);
+    expect(page.message()).toContain('Undone');
+    confirmSpy.mockRestore();
   });
 });

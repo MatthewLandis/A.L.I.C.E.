@@ -198,7 +198,8 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
 public record DayMessage(int ConversationId, string Title, string Role, string Text, DateTime CreatedAt, string? AgentLog = null);
 
 // Runs in the background while the server is up: once an hour it checks whether any finished day still
-// needs a journal entry (usually just yesterday, shortly after midnight) and writes it.
+// needs a journal entry (usually just yesterday, shortly after midnight) and writes it. Then, once a week
+// is over, her weekly reflection (Brain/Reflection/WeeklyReflection.cs), after Sunday's entry is written.
 public class JournalJob(IServiceScopeFactory scopes, ILogger<JournalJob> logger) : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromHours(1);
@@ -213,7 +214,10 @@ public class JournalJob(IServiceScopeFactory scopes, ILogger<JournalJob> logger)
                 // A background job has no web request, so it makes its own "scope" to get a database connection.
                 using IServiceScope scope = scopes.CreateScope();
                 var journal = scope.ServiceProvider.GetRequiredService<DailyJournal>();
-                if (await journal.CatchUp(DateTime.UtcNow, stoppingToken) > 0)
+                int written = await journal.CatchUp(DateTime.UtcNow, stoppingToken);
+                var reflection = scope.ServiceProvider.GetRequiredService<WeeklyReflection>();
+                bool reflected = await reflection.CatchUp(DateTime.UtcNow, stoppingToken) is not null;
+                if (written > 0 || reflected)
                 {
                     var ai = scope.ServiceProvider.GetRequiredService<OpenAIService>();
                     ai.LogUsage(ai.EstimateCost(0, 0));
@@ -221,7 +225,7 @@ public class JournalJob(IServiceScopeFactory scopes, ILogger<JournalJob> logger)
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogWarning(ex, "Writing the daily journal failed; will try again later.");
+                logger.LogWarning(ex, "Writing the journal or weekly reflection failed; will try again later.");
             }
             await Task.Delay(Every, stoppingToken);
         }

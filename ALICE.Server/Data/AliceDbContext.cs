@@ -14,6 +14,7 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
     public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
     public DbSet<SelfVersion> SelfVersions => Set<SelfVersion>();
     public DbSet<Disagreement> Disagreements => Set<Disagreement>();
+    public DbSet<Reflection> Reflections => Set<Reflection>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -49,6 +50,8 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
         // One journal entry per day.
         modelBuilder.Entity<JournalEntry>().HasIndex(j => j.Day).IsUnique();
         modelBuilder.Entity<Disagreement>().HasIndex(d => d.Day);
+        // One reflection per week.
+        modelBuilder.Entity<Reflection>().HasIndex(r => r.WeekEnd).IsUnique();
 
         if (Database.IsNpgsql())
         {

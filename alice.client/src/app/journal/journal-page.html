@@ -1,7 +1,7 @@
 <section>
   <header>
     <h1>Journal</h1>
-    <p>What ALICE wrote about each day, after it ended</p>
+    <p>What ALICE wrote about each day and each week</p>
   </header>
   <a routerLink="/">Back to chat</a>
 
@@ -23,6 +23,40 @@
     </ul>
     }
   </div>
+  }
+
+  <!-- Her weekly reflections: what she made of each week, and whether she changed her personality (self.md). -->
+  @for (r of reflections(); track r.id) {
+  <article class="entry reflection">
+    <header>
+      <h2>Week of {{ asDate(r.weekStart) | date: 'MMMM d' }} – {{ asDate(r.weekEnd) | date: 'MMMM d' }}</h2>
+      <small>weekly reflection · read {{ r.entryCount }} journal entries</small>
+    </header>
+
+    <div class="alice journal-text" [innerHTML]="r.text | markdown"></div>
+
+    @if (r.changed) {
+    <p><strong>She changed her personality (self.md):</strong> {{ r.reason }}</p>
+    <details>
+      <summary>Before and after</summary>
+      <h3>Before</h3>
+      <pre>{{ r.before }}</pre>
+      <h3>After</h3>
+      <pre>{{ r.after }}</pre>
+    </details>
+    @if (r.isCurrent) {
+    <button type="button" (click)="undo(r)" [disabled]="undoing() !== null">
+      {{ undoing() === r.id ? 'Undoing…' : 'Undo this change' }}
+    </button>
+    } @else {
+    <p><small>self.md has changed again since.</small></p>
+    }
+    } @else if (r.reason) {
+    <p><small>{{ r.reason }}</small></p>
+    } @else {
+    <p><small>She didn't change her personality this week.</small></p>
+    }
+  </article>
   }
 
   @for (entry of entries(); track entry.day) {

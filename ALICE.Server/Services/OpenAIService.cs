@@ -23,6 +23,21 @@ public interface IJournalAI
     Task<JournalResult?> WriteJournal(string input);
 }
 
+// The AI call WeeklyReflection needs (an interface so tests can use a fake).
+public interface IReflectionAI
+{
+    // input = her core, self.md, the week's journal and disagreements, already put together.
+    // Returns her reflection and whether to change self.md (null if the reply couldn't be read).
+    Task<ReflectionResult?> Reflect(string input);
+}
+
+// What the reflection call returns (shape: ReflectionPrompt.Schema).
+public record ReflectionResult(
+    [property: JsonPropertyName("reflection")] string Reflection,
+    [property: JsonPropertyName("change")] bool Change,
+    [property: JsonPropertyName("new_self")] string NewSelf,
+    [property: JsonPropertyName("reason")] string Reason);
+
 // What the journal call returns (shape: JournalPrompt.Schema).
 public record JournalResult(
     [property: JsonPropertyName("entry")] string Entry,
@@ -46,7 +61,7 @@ public record Redaction(int Id, string Text, bool Changed);
 // - set the model and "don't store" in one place
 // - add up the tokens used during one request (to log them, store them, and estimate the cost)
 // One instance per request (registered as "scoped" in Program.cs).
-public class OpenAIService(ResponsesClient client, IConfiguration config, ILogger<OpenAIService> logger) : IMemoryAI, IJournalAI
+public class OpenAIService(ResponsesClient client, IConfiguration config, ILogger<OpenAIService> logger) : IMemoryAI, IJournalAI, IReflectionAI
 {
     private readonly string model = config["OpenAI:Model"]!;
 
@@ -108,6 +123,11 @@ public class OpenAIService(ResponsesClient client, IConfiguration config, ILogge
     public Task<JournalResult?> WriteJournal(string input) =>
         AskJson<JournalResult>(JournalPrompt.Instructions, input, "journal", JournalPrompt.Schema,
             ResponseReasoningEffortLevel.Medium);
+
+    // The weekly reflection. High effort: it's once a week, and it decides whether she changes who she is.
+    public Task<ReflectionResult?> Reflect(string input) =>
+        AskJson<ReflectionResult>(ReflectionPrompt.Instructions, input, "reflection", ReflectionPrompt.Schema,
+            ResponseReasoningEffortLevel.High);
 
     // Rewrite a summary with one fact removed. Returns null if nothing is left.
     public async Task<string?> EraseFromSummary(string summary, string fact)

@@ -214,3 +214,19 @@ export interface DisagreementSummary {
   byOutcome: Record<DisagreementOutcome, number>;
   items: Disagreement[];
 }
+
+// One weekly reflection from /api/reflections: what ALICE made of a week, and whether she changed self.md.
+export interface Reflection {
+  id: number;
+  weekStart: string; // "2026-11-16" (a Monday)
+  weekEnd: string; // "2026-11-22" (a Sunday)
+  text: string; // markdown: What I noticed / What worked / Disagreements / Decision
+  changed: boolean; // did she change self.md?
+  reason: string; // why she changed it (or why her change was refused)
+  entryCount: number; // journal entries she read
+  createdAt: string;
+  previousVersionId: number | null; // roll back to this to undo her change
+  before: string | null; // self.md before her change
+  after: string | null; // self.md after it
+  isCurrent: boolean; // her change is still what self.md says
+}

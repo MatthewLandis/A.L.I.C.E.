@@ -2,7 +2,7 @@ using ALICE.Server.Prompts;
 
 namespace ALICE.Server.Brain;
 
-// ALICE's instructions, built from her brain folder (see Brain/README.md):
+// ALICE's instructions, built from her brain folder:
 //   Brain/core.md  - fixed facts and values; only the user edits it
 //   Brain/self.md  - her personality; she rewrites it herself over time (Brain/Identity/SelfModel.cs)
 // Order: core.md, then the rules for her tools, then self.md LAST. Models weigh the end of their
@@ -24,7 +24,7 @@ public class AliceInstructions(string brainFolder, ILogger<AliceInstructions> lo
     // Put before self.md, so she knows which part is hers and that it applies to every reply.
     public const string SelfHeading =
         "# Who you are now (self.md): your voice\n\n" +
-        "You wrote this yourself, from what you've learned. Everything above says what you are and what to do; " +
+        "Everything above says what you are and what to do; " +
         "this says how you sound. Speak in this voice in EVERY reply: long or short, serious or trivial, " +
         "including confirmations after using a tool. Never fall back to a generic assistant voice. " +
         "Where this conflicts with your core values, the core wins.";
@@ -76,6 +76,19 @@ public class AliceInstructions(string brainFolder, ILogger<AliceInstructions> lo
             {
                 _ = Text;   // reloads the files if they changed
                 return identity;
+            }
+        }
+    }
+
+    // Just core.md (or the fallback). Used by her weekly reflection, which gets self.md separately.
+    public string Core
+    {
+        get
+        {
+            lock (gate)
+            {
+                _ = Text;
+                return CoreOrFallback(core.Text);
             }
         }
     }

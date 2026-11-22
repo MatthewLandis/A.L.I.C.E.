@@ -76,6 +76,14 @@ builder.Services.AddScoped(sp => new DailyJournal(
     () => sp.GetRequiredService<AliceInstructions>().Identity,
     TimeZoneInfo.Local,
     sp.GetRequiredService<ILogger<DailyJournal>>()));
+// Her weekly reflection: once a week is over, she may change self.md on her own (Brain/Reflection/).
+builder.Services.AddScoped(sp => new WeeklyReflection(
+    sp.GetRequiredService<AliceDbContext>(),
+    sp.GetRequiredService<OpenAIService>(),
+    sp.GetRequiredService<SelfModel>(),
+    () => sp.GetRequiredService<AliceInstructions>().Core,
+    TimeZoneInfo.Local,
+    sp.GetRequiredService<ILogger<WeeklyReflection>>()));
 builder.Services.AddHostedService<JournalJob>();
 
 // One shared set of per-conversation locks for the whole server.

@@ -77,3 +77,13 @@ header p,
 small {
   color: var(--text-faded);
 }
+
+/* Weekly reflections: set apart from the daily entries, and self.md shown as plain text. */
+.reflection {
+  border-width: 2px;
+}
+
+.reflection pre {
+  white-space: pre-wrap;
+  font-size: 0.85em;
+}
