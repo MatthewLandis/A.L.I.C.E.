@@ -1,0 +1,16 @@
+# Python environment (uv)
+.venv/
+__pycache__/
+unsloth_compiled_cache/
+
+# Downloaded models and datasets: tens of GB, never commit
+models/
+data/raw/
+
+# Generated training files and results
+data/out/
+outputs/
+*.gguf
+
+# Downloaded tools (llama.cpp's GGUF converter)
+tools/
