@@ -6,7 +6,7 @@ using ALICE.Server.Services;
 namespace ALICE.Server.Brain;
 
 // ALICE's weekly reflection: after each week (Monday to Sunday) she reads that week's journal entries and
-// disagreements, writes down what she learned, and may change her personality (Brain/self.md) on her own.
+// disagreements, writes down what she learned, and may change her personality (Brain/Identity/self.md) on her own.
 // Changes go through SelfModel, so every version is kept and you can roll any of them back.
 // JournalJob runs this in the background, right after the daily journal (so Sunday's entry is written first).
 public class WeeklyReflection(AliceDbContext db, IReflectionAI ai, SelfModel self, Func<string> core,
@@ -56,13 +56,15 @@ public class WeeklyReflection(AliceDbContext db, IReflectionAI ai, SelfModel sel
         };
         if (result.Change)
         {
-            string? problem = CheckSize(self.Current(), result.NewSelf)
-                ?? await self.Update(result.NewSelf, result.Reason, "alice");
+            string? problem = CheckSize(self.Current(), result.NewSelf);
+            SelfVersion? version = null;
             if (problem is null)
+                (problem, version) = await self.Update(result.NewSelf, result.Reason, "alice");
+            if (version is not null)
             {
                 reflection.Changed = true;
                 reflection.Reason = result.Reason.Trim();
-                reflection.SelfVersionId = await db.SelfVersions.OrderByDescending(v => v.Id).Select(v => v.Id).FirstAsync(cancel);
+                reflection.SelfVersionId = version.Id;
                 logger.LogInformation("ALICE changed self.md after reflecting on {Start}–{End}: {Reason}", start, end, reflection.Reason);
             }
             else

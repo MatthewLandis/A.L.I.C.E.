@@ -24,6 +24,14 @@ export const NEVER_TOUCH_PATHS: RegExp[] = [
   /secrets\.json$/i,
 ];
 
+// ALICE's personality files: Claude may read them but never change them, even if you click Approve.
+// Brain/Identity/core.md changes only by your own hand; self.md only by your hand or her weekly reflection
+// (which keeps every version). Commands that mention them are refused too (use Read or Grep to look).
+export const READ_ONLY_PATHS: RegExp[] = [
+  /(^|[\\/])ALICE\.Server[\\/]Brain[\\/]Identity[\\/](core|self)\.md$/i,
+];
+const READ_ONLY_IN_COMMANDS = /\b(core|self)\.md\b/i;
+
 // The SDK's own deny rules (second layer behind the hook).
 export const SDK_DENY_RULES = [
   'Bash(git push --force *)',
@@ -32,6 +40,8 @@ export const SDK_DENY_RULES = [
   'Edit(/**/.env*)',
   'Read(/**/.env*)',
   'Edit(/.git/**)',
+  'Edit(/**/Brain/Identity/core.md)',
+  'Edit(/**/Brain/Identity/self.md)',
 ];
 
 // The ONLY built-in tools Claude gets (an allow-list). Everything else Claude Code can do —
@@ -101,6 +111,8 @@ export function blockReason(toolName: string, input: Record<string, unknown>, wo
   if (target !== undefined) {
     if (!isInsideWorkspace(target, workspace)) return `Blocked: ${target} is outside the ALICE folder.`;
     if (NEVER_TOUCH_PATHS.some((p) => p.test(target))) return `Blocked: ${target} is a protected file (secrets or git data).`;
+    if (FILE_EDIT_TOOLS.includes(toolName) && READ_ONLY_PATHS.some((p) => p.test(path.resolve(workspace, target))))
+      return `Blocked: ${target} is ALICE's personality; Claude may read it but never change it.`;
   }
   if (toolName === 'Bash' || toolName === 'PowerShell') {
     const command = String(input['command'] ?? '');
@@ -109,6 +121,8 @@ export function blockReason(toolName: string, input: Record<string, unknown>, wo
     if (isGitPush(command) && /^(main|master)$/i.test(currentBranch ?? ''))
       return `Blocked: pushing while on the ${currentBranch} branch is never allowed for ALICE's Claude.`;
     if (NEVER_TOUCH_PATHS.some((p) => p.test(command))) return 'Blocked: the command touches a protected file (secrets or git data).';
+    if (READ_ONLY_IN_COMMANDS.test(command))
+      return "Blocked: the command mentions ALICE's personality files (core.md, self.md), which Claude may never change. Use Read or Grep to look at them.";
   }
   return null;
 }

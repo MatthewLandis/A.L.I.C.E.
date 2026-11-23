@@ -5,7 +5,7 @@ using ALICE.Server.Brain;
 
 namespace ALICE.Server.Tests;
 
-// Brain/self.md: every change is kept as a version, hand edits are never lost, and any change can be rolled back.
+// Brain/Identity/self.md: every change is kept as a version, hand edits are never lost, and any change can be rolled back.
 public class SelfModelTests : IDisposable
 {
     private readonly string folder = Path.Combine(Path.GetTempPath(), "alice-self-model-" + Guid.NewGuid().ToString("N"));
@@ -54,7 +54,9 @@ public class SelfModelTests : IDisposable
         File.WriteAllText(SelfPath, "One.");
         var self = Self(db);
 
-        Assert.Null(await self.Update("Shorter answers.", "Long answers got skimmed all week.", "alice"));
+        var (problem, version) = await self.Update("Shorter answers.", "Long answers got skimmed all week.", "alice");
+        Assert.Null(problem);
+        Assert.Equal("alice", version!.Source);
 
         Assert.Equal("Shorter answers.", File.ReadAllText(SelfPath).Trim());
         var versions = db.SelfVersions.OrderBy(v => v.Id).ToList();
@@ -83,10 +85,10 @@ public class SelfModelTests : IDisposable
         File.WriteAllText(SelfPath, "Same.");
         var self = Self(db);
 
-        Assert.Contains("empty", await self.Update("  ", "why", "alice"));
-        Assert.Contains("reason", await self.Update("New.", " ", "alice"));
-        Assert.Contains("at most", await self.Update(new string('x', SelfModel.MaxChars + 1), "why", "alice"));
-        Assert.Contains("already says", await self.Update("Same.", "why", "alice"));
+        Assert.Contains("empty", (await self.Update("  ", "why", "alice")).Problem);
+        Assert.Contains("reason", (await self.Update("New.", " ", "alice")).Problem);
+        Assert.Contains("at most", (await self.Update(new string('x', SelfModel.MaxChars + 1), "why", "alice")).Problem);
+        Assert.Contains("already says", (await self.Update("Same.", "why", "alice")).Problem);
         Assert.Equal("Same.", File.ReadAllText(SelfPath));
     }
 

@@ -31,6 +31,19 @@ test('secrets and git data are blocked even inside ALICE', () => {
   assert.match(blockReason('Bash', { command: 'type %APPDATA%\\Microsoft\\UserSecrets\\x\\secrets.json' }, ROOT) ?? '', /protected/);
 });
 
+test("ALICE's personality files can be read but never changed, even when approved", () => {
+  for (const file of [`${ROOT}\\ALICE.Server\\Brain\\Identity\\core.md`, 'ALICE.Server/Brain/Identity/self.md']) {
+    assert.equal(blockReason('Read', { file_path: file }, ROOT), null, file);
+    assert.match(blockReason('Edit', { file_path: file, old_string: 'a', new_string: 'b' }, ROOT) ?? '', /personality/, file);
+    assert.match(blockReason('Write', { file_path: file, content: 'x' }, ROOT) ?? '', /personality/, file);
+  }
+  assert.match(blockReason('Bash', { command: 'echo hi > ALICE.Server/Brain/Identity/self.md' }, ROOT) ?? '', /personality/);
+  assert.match(blockReason('PowerShell', { command: 'Set-Content ALICE.Server\\Brain\\Identity\\core.md x' }, ROOT) ?? '', /personality/);
+  // Other files in Brain, and files that only look similar, are still editable.
+  assert.equal(blockReason('Edit', { file_path: 'ALICE.Server/Brain/Identity/SelfModel.cs' }, ROOT), null);
+  assert.equal(blockReason('Edit', { file_path: 'docs/myself.md' }, ROOT), null);
+});
+
 test('a normal push is allowed (it gets an approval card), risky pushes never are', () => {
   const branch = 'feature/chat-ui';
   assert.equal(blockReason('Bash', { command: 'git push' }, ROOT, branch), null);

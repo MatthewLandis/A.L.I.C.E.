@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using ALICE.Server.Services;
 using ALICE.Server.Brain;
+using ALICE.Server.Prompts;
 
 namespace ALICE.Server.Tests;
 
@@ -13,7 +14,7 @@ public class SelfFilesTests : IDisposable
 
     public SelfFilesTests()
     {
-        Write("ALICE.Server/Brain/self.md", "# A.L.I.C.E.\nYou are ALICE.");
+        Write("ALICE.Server/Brain/Identity/self.md", "# A.L.I.C.E.\nYou are ALICE.");
         Write("ALICE.Server/Services/MemoryService.cs", "class MemoryService {}");
         Write("ALICE.Server/appsettings.json", "{\"OpenAI\":{\"ApiKey\":\"sk-secret\"}}");
         Write("ALICE.Server/appsettings.Development.json", "{}");
@@ -38,9 +39,9 @@ public class SelfFilesTests : IDisposable
     [Fact]
     public void Reads_her_identity_file()
     {
-        string text = files.Read("ALICE.Server/Brain/self.md");
+        string text = files.Read("ALICE.Server/Brain/Identity/self.md");
         Assert.Contains("You are ALICE.", text);
-        Assert.StartsWith("<file path=\"ALICE.Server/Brain/self.md\"", text);
+        Assert.StartsWith("<file path=\"ALICE.Server/Brain/Identity/self.md\"", text);
     }
 
     [Fact]
@@ -116,12 +117,12 @@ public class SelfFilesTests : IDisposable
     }
 }
 
-// Brain/core.md then Brain/self.md become the start of her instructions; her tool rules always follow.
-public class AliceInstructionsTests : IDisposable
+// The callosum joins core.md, her tool rules and self.md (last) into her instructions.
+public class CallosumTests : IDisposable
 {
     private readonly string brain = Path.Combine(Path.GetTempPath(), "alice-brain-" + Guid.NewGuid().ToString("N"));
 
-    public AliceInstructionsTests() => Directory.CreateDirectory(brain);
+    public CallosumTests() => Directory.CreateDirectory(brain);
     public void Dispose() => Directory.Delete(brain, recursive: true);
 
     private void Write(string file, string text, int secondsLater = 0)
@@ -132,7 +133,7 @@ public class AliceInstructionsTests : IDisposable
             File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(secondsLater));   // a clearly newer write
     }
 
-    private AliceInstructions Instructions() => new(brain, NullLogger<AliceInstructions>.Instance);
+    private Callosum Instructions() => new(brain);
 
     [Fact]
     public void Uses_core_then_the_tool_rules_then_self_last()
@@ -144,21 +145,21 @@ public class AliceInstructionsTests : IDisposable
 
         // Her voice comes last, where models weigh instructions most.
         Assert.StartsWith("You are ALICE. Be honest.", text);
-        Assert.True(text.IndexOf(AliceInstructions.ToolRules) < text.IndexOf(AliceInstructions.SelfHeading));
-        Assert.EndsWith(AliceInstructions.SelfHeading + "\n\nI like rocks.", text);
+        Assert.True(text.IndexOf(Callosum.ToolRules) < text.IndexOf(Callosum.CallosumRule));
+        Assert.EndsWith(Callosum.CallosumRule + "\n\nI like rocks.", text);
     }
 
     [Fact]
     public void Without_self_md_the_tool_rules_come_last()
     {
         Write("core.md", "Core only.");
-        Assert.EndsWith(AliceInstructions.ToolRules, Instructions().Text);
+        Assert.EndsWith(Callosum.ToolRules, Instructions().Text);
     }
 
     [Fact]
     public void The_real_self_md_has_a_voice_with_examples()
     {
-        string self = File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", AliceInstructions.BrainFolder, AliceInstructions.SelfFile));
+        string self = File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", "Brain", "Identity", "self.md"));
         Assert.Contains("## How you speak", self);
         Assert.Contains("ALICE:", self);   // example replies, the most reliable way to set a voice
         Assert.True(self.Length <= SelfModel.MaxChars, $"self.md is {self.Length} characters; the limit is {SelfModel.MaxChars}.");
@@ -198,21 +199,26 @@ public class AliceInstructionsTests : IDisposable
         Write("core.md", "Core only.");
         string text = Instructions().Text;
         Assert.StartsWith("Core only.", text);
-        Assert.DoesNotContain(AliceInstructions.SelfHeading, text);
+        Assert.DoesNotContain(Callosum.CallosumRule, text);
     }
 
     [Fact]
-    public void Falls_back_to_a_minimal_identity_when_core_is_missing()
+    public void Without_core_md_she_starts_with_her_tool_rules()
     {
-        Assert.StartsWith(AliceInstructions.FallbackIdentity, Instructions().Text);
+        Write("self.md", "Self.");
+        Assert.StartsWith(Callosum.ToolRules, Instructions().Text);
+        Assert.Equal(Callosum.CallosumRule + "\n\nSelf.", Instructions().Identity);
+        Assert.Equal("", Instructions().Core);
     }
 
     [Fact]
-    public void The_real_core_tells_her_to_read_her_files_and_keeps_her_honest()
+    public void The_real_core_keeps_her_honest_and_her_tool_rules_tell_her_to_check_her_files()
     {
-        string core = File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", AliceInstructions.BrainFolder, AliceInstructions.CoreFile));
-        Assert.Contains("read_own_files", core);
+        string core = File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", "Brain", "Identity", "core.md"));
         Assert.Contains("Honesty over approval", core);
+        // How she explains herself lives with the tool, which is part of her instructions on every message.
+        Assert.Contains("instead of answering", SelfFileTools.Rules);
+        Assert.Contains(SelfFileTools.Rules, Callosum.ToolRules);
     }
 
     [Fact]
@@ -239,7 +245,7 @@ public class AliceInstructionsTests : IDisposable
             ALICE: no
             """;
 
-        var examples = AliceInstructions.ParseVoiceExamples(self);
+        var examples = VoiceExample.Parse(self);
 
         Assert.Equal(2, examples.Count);
         Assert.Equal(new VoiceExample("what's 2 + 2?", "Four. Even the stones knew that."), examples[0]);
@@ -249,16 +255,16 @@ public class AliceInstructionsTests : IDisposable
     [Fact]
     public void No_examples_section_means_no_examples()
     {
-        Assert.Empty(AliceInstructions.ParseVoiceExamples("Just a personality."));
-        Assert.Empty(AliceInstructions.ParseVoiceExamples(null));
+        Assert.Empty(VoiceExample.Parse("Just a personality."));
+        Assert.Empty(VoiceExample.Parse(null));
     }
 
     [Fact]
     public void The_real_self_md_examples_are_picked_up()
     {
         Write("core.md", "Core.");
-        Write("self.md", File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", AliceInstructions.BrainFolder, AliceInstructions.SelfFile)));
-        Assert.InRange(Instructions().VoiceExamples.Count, 2, AliceInstructions.MaxVoiceExamples);
+        Write("self.md", File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", "Brain", "Identity", "self.md")));
+        Assert.InRange(Instructions().VoiceExamples.Count, 2, VoiceExample.Max);
     }
 
     // Starts from this test file's own folder (the tests may run from a build folder elsewhere).

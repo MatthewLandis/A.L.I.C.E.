@@ -1,7 +1,7 @@
 namespace ALICE.Server.Data;
 
 // One weekly reflection: after each week (Monday to Sunday) ALICE reads that week's journal entries and
-// disagreements, writes down what she learned, and decides whether to change her personality (Brain/self.md).
+// disagreements, writes down what she learned, and decides whether to change her personality (Brain/Identity/self.md).
 // See Brain/Reflection/WeeklyReflection.cs. Becomes the "Reflections" table.
 public class Reflection
 {

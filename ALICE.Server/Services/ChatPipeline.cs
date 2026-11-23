@@ -41,14 +41,15 @@ public class ConversationNotFoundException(int id) : Exception($"Conversation {i
 public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
     ConversationLocks locks, IEmbedder embedder, ClaudeAgentClient claude, ApprovalBroker approvals,
-    IClaudeCritic critic, AliceInstructions aliceInstructions, SelfFiles selfFiles, IWebHostEnvironment env, ILogger<ChatPipeline> logger)
+    IClaudeCritic critic, Callosum callosum, SelfFiles selfFiles, OllamaChat ownModel, IWebHostEnvironment env,
+    ILogger<ChatPipeline> logger)
 {
     // Temporary chats only send this many earlier messages from the browser.
     private const int MaxTemporaryHistory = 20;
 
-    // Her instructions: Brain/core.md + Brain/self.md plus her tool rules (see Brain/Identity/AliceInstructions.cs).
+    // Her instructions: core.md + self.md plus her tool rules (see Brain/Identity/Callosum.cs).
     // They don't change between requests (no facts or summary in them), so OpenAI can cache them.
-    private string Instructions => aliceInstructions.Text;
+    private string Instructions => callosum.Text;
 
     private const string TemporaryNote = """
         This is a TEMPORARY chat: nothing in it will be saved, and you cannot save, update, or forget facts here.
@@ -59,6 +60,7 @@ public class ChatPipeline(
     private Image? newImage;
     private int webSearches;
     private int? contextTokens;
+    private int ownInputTokens, ownOutputTokens;   // her own model's tokens (free, but shown like OpenAI's)
     private List<int> visibleIds = [];
 
     // Set by Handle: where live events go, and the "user left" signal (stops Claude too).
@@ -209,9 +211,9 @@ public class ChatPipeline(
                 Role = "alice",
                 Text = reply,
                 Image = newImage,
-                InputTokens = ai.InputTokens,
+                InputTokens = ai.InputTokens + ownInputTokens,
                 CachedTokens = ai.CachedTokens,
-                OutputTokens = ai.OutputTokens,
+                OutputTokens = ai.OutputTokens + ownOutputTokens,
                 ReasoningTokens = ai.ReasoningTokens,
                 ContextTokens = contextTokens,
                 CostUsd = cost,
@@ -230,7 +232,7 @@ public class ChatPipeline(
     }
 
     // The example exchanges from self.md, sent as a short practice conversation right after her reference data,
-    // so the real conversation starts with her voice already set (see AliceInstructions.VoiceExamples).
+    // so the real conversation starts with her voice already set (see Callosum.VoiceExamples).
     // They are never saved and the journal never sees them.
     public const string VoiceExamplesNote =
         "Before the real conversation: a few practice exchanges that show your voice. They never happened; " +
@@ -238,8 +240,8 @@ public class ChatPipeline(
 
     private void AddVoiceExamples(List<ResponseItem> input)
     {
-        var examples = aliceInstructions.VoiceExamples;
-        if (examples.Count == 0)
+        var examples = callosum.VoiceExamples;
+        if (examples.Count == 0 || (ownModel.Enabled && !ownModel.SendIdentity))   // her own model: voice from training only
             return;
         input.Add(ResponseItem.CreateUserMessageItem(VoiceExamplesNote));
         foreach (VoiceExample e in examples)
@@ -286,6 +288,9 @@ public class ChatPipeline(
 
     private async Task<string> AskAlice(string instructions, List<ResponseItem> input, bool memoryTools, Func<string, Task>? onDelta)
     {
+        if (ownModel.Enabled)
+            return await AskOwnModel(instructions, input, memoryTools, onDelta);
+
         CreateResponseOptions options = new()
         {
             Instructions = instructions,
@@ -382,7 +387,7 @@ public class ChatPipeline(
 
             foreach (var call in calls)
             {
-                string result = await RunTool(call, memoryTools);
+                string result = await RunTool(call.FunctionName, call.FunctionArguments, memoryTools);
                 logger.LogInformation("Tool {Tool} → {Result}", call.FunctionName, result.Split('\n')[0]);
                 options.InputItems.Add(ResponseItem.CreateFunctionCallOutputItem(call.CallId, result));
                 var use = ToolTrace.Describe(call.FunctionName, call.FunctionArguments);
@@ -395,26 +400,105 @@ public class ChatPipeline(
         return stuck;
     }
 
+    // Her own model (Ollama, see OllamaChat.cs): the same conversation and the same server-run tools, minus what
+    // only OpenAI can do (web search, images) and what she wasn't trained on yet (Claude's tools).
+    // Her identity is the short prompt she was trained with, unless Ollama:SendIdentity is on.
+    private async Task<string> AskOwnModel(string instructions, List<ResponseItem> input, bool memoryTools,
+        Func<string, Task>? onDelta)
+    {
+        string system = ownModel.SendIdentity ? instructions
+            : OllamaChat.TrainedSystemPrompt + (memoryTools ? "" : "\n\n" + TemporaryNote);
+        var messages = new List<System.Text.Json.Nodes.JsonObject> { OllamaChat.Message("system", system) };
+        messages.AddRange(OllamaChat.FromResponseItems(input));
+
+        var tools = new List<FunctionTool> { HistoryTools.SearchDefinition, SelfFileTools.Definition };
+        if (memoryTools)
+            tools.AddRange([MemoryTools.Definition, MemoryTools.UpdateDefinition, MemoryTools.ForgetDefinition, HistoryTools.EraseDefinition]);
+        var toolList = tools.Select(OllamaChat.Tool).ToList();
+
+        for (int round = 0; round < 6; round++)
+        {
+            OllamaReply reply = await ownModel.Chat(messages, toolList, onDelta is null ? null : text =>
+            {
+                streamedText.Append(text);   // kept in case you press Stop
+                return onDelta(text);
+            }, cancel);
+            contextTokens ??= reply.InputTokens;
+            ownInputTokens += reply.InputTokens;
+            ownOutputTokens += reply.OutputTokens;
+
+            if (reply.ToolCalls.Count == 0)
+            {
+                if (reply.Text.Length > 0)
+                    return reply.Text;
+                const string empty = "Sorry, I didn't come up with a reply. Could you try again?";
+                if (onDelta is not null) await onDelta(empty);
+                return empty;
+            }
+
+            // She called tools: hand her the call back, run each one (only allowed ones run, see RunTool),
+            // and give her the results to answer from.
+            var assistant = OllamaChat.Message("assistant", reply.Text);
+            assistant["tool_calls"] = new System.Text.Json.Nodes.JsonArray(reply.ToolCalls.Select(c =>
+                (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                {
+                    ["function"] = new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["name"] = c.Name,
+                        ["arguments"] = System.Text.Json.Nodes.JsonNode.Parse(c.Arguments.ToString()),
+                    },
+                }).ToArray());
+            messages.Add(assistant);
+            foreach (OllamaToolCall call in reply.ToolCalls)
+            {
+                string result = tools.Any(t => t.FunctionName == call.Name)
+                    ? await RunToolSafely(call.Name, call.Arguments, memoryTools)
+                    : $"Unknown tool: {call.Name}";
+                logger.LogInformation("Tool {Tool} → {Result}", call.Name, result.Split('\n')[0]);
+                var output = OllamaChat.Message("tool", result);
+                output["tool_name"] = call.Name;
+                messages.Add(output);
+                await Trace(ToolTrace.Describe(call.Name, call.Arguments));
+            }
+        }
+
+        string stuck = "Sorry, I got stuck thinking about that. Could you try again?";
+        if (onDelta is not null) await onDelta(stuck);
+        return stuck;
+    }
+
+    // A small model can get a tool's arguments wrong (a missing field, text where a number goes).
+    // OpenAI's strict mode prevents that; here she gets the problem back as the tool result and can try again.
+    private async Task<string> RunToolSafely(string name, BinaryData arguments, bool normalChat)
+    {
+        try { return await RunTool(name, arguments, normalChat); }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            logger.LogWarning("Tool {Tool} got arguments it couldn't use: {Arguments}", name, arguments);
+            return $"That didn't work: the arguments for {name} were wrong ({ex.Message}). Check the tool's fields and try again.";
+        }
+    }
+
     // Runs one of OUR tools (the "function calling" ones in MemoryTools.cs and HistoryTools.cs).
     // Only these can run; anything else is refused, whatever the model asks for.
     // Web search and image generation never come here: OpenAI runs those itself.
-    private async Task<string> RunTool(FunctionCallResponseItem call, bool normalChat) =>
-        (call.FunctionName, normalChat) switch
+    private async Task<string> RunTool(string name, BinaryData arguments, bool normalChat) =>
+        (name, normalChat) switch
         {
             // facts (Memories table)
-            (MemoryTools.Name, true) => await memory.Save(call.FunctionArguments),
-            (MemoryTools.UpdateName, true) => await memory.Update(call.FunctionArguments),
-            (MemoryTools.ForgetName, true) => await memory.Forget(call.FunctionArguments),
+            (MemoryTools.Name, true) => await memory.Save(arguments),
+            (MemoryTools.UpdateName, true) => await memory.Update(arguments),
+            (MemoryTools.ForgetName, true) => await memory.Forget(arguments),
             // past chats (Messages table)
-            (HistoryTools.SearchName, _) => await history.Search(call.FunctionArguments, visibleIds),
-            (HistoryTools.EraseName, true) => await memory.EraseHistory(call.FunctionArguments),
+            (HistoryTools.SearchName, _) => await history.Search(arguments, visibleIds),
+            (HistoryTools.EraseName, true) => await memory.EraseHistory(arguments),
             // her own project files (read-only, see Services/SelfFiles.cs)
-            (SelfFileTools.Name, _) => selfFiles.Run(call.FunctionArguments),
+            (SelfFileTools.Name, _) => selfFiles.Run(arguments),
             // coding (Claude, see Services/ClaudeAgent.cs)
-            (ClaudeTools.Name, true) => await AskClaude(call.FunctionArguments),
+            (ClaudeTools.Name, true) => await AskClaude(arguments),
             // second opinion (Claude, see Services/ClaudeCritic.cs)
-            (ConsultTools.Name, _) when secondOpinion != "off" => await ConsultClaude(call.FunctionArguments),
-            _ => $"Unknown tool: {call.FunctionName}",
+            (ConsultTools.Name, _) when secondOpinion != "off" => await ConsultClaude(arguments),
+            _ => $"Unknown tool: {name}",
         };
 
     // ask_claude: you approve the task, then Claude works on ALICE's code while its progress and

@@ -3,10 +3,6 @@ using ALICE.Server.Data;
 
 namespace ALICE.Server.Brain;
 
-// The only way Brain/self.md (ALICE's self-written personality) gets changed by code.
-// Every change is saved as a SelfVersion with who made it and why, then written to the file,
-// which AliceInstructions picks up on her next message. Hand edits to the file are kept too:
-// Sync() records them as a version before anything else changes it.
 public class SelfModel(AliceDbContext db, string selfPath, ILogger<SelfModel> logger)
 {
     // A personality, not a novel: it's sent with every message, so it costs tokens every time.
@@ -27,18 +23,18 @@ public class SelfModel(AliceDbContext db, string selfPath, ILogger<SelfModel> lo
         finally { Gate.Release(); }
     }
 
-    // Change self.md. Returns null when done, or the reason it was refused.
-    // source: "alice" (her reflection), "rollback", or "hand" (from the API).
-    public async Task<string?> Update(string text, string reason, string source)
+    // Change self.md. Returns the new version, or the reason it was refused (Problem).
+    // source: "alice" (her weekly reflection), "rollback", or "hand".
+    public async Task<(string? Problem, SelfVersion? Version)> Update(string text, string reason, string source)
     {
         text = (text ?? "").Trim();
         reason = (reason ?? "").Trim();
         if (text.Length == 0)
-            return "self.md can't be empty.";
+            return ("self.md can't be empty.", null);
         if (text.Length > MaxChars)
-            return $"self.md can be at most {MaxChars:N0} characters (this is {text.Length:N0}).";
+            return ($"self.md can be at most {MaxChars:N0} characters (this is {text.Length:N0}).", null);
         if (reason.Length == 0)
-            return "Every change needs a reason.";
+            return ("Every change needs a reason.", null);
         if (reason.Length > MaxReasonChars)
             reason = reason[..MaxReasonChars];
 
@@ -47,13 +43,14 @@ public class SelfModel(AliceDbContext db, string selfPath, ILogger<SelfModel> lo
         {
             await SyncLocked();   // keep any hand edit before replacing it
             if (Normalize(Current()) == Normalize(text))
-                return "That's what self.md already says.";
+                return ("That's what self.md already says.", null);
 
-            db.SelfVersions.Add(new SelfVersion { Text = text, Reason = reason, Source = source });
+            var version = new SelfVersion { Text = text, Reason = reason, Source = source };
+            db.SelfVersions.Add(version);
             await db.SaveChangesAsync();
             WriteFile(text);
             logger.LogInformation("self.md changed ({Source}): {Reason}", source, reason);
-            return null;
+            return (null, version);
         }
         finally { Gate.Release(); }
     }
@@ -64,7 +61,7 @@ public class SelfModel(AliceDbContext db, string selfPath, ILogger<SelfModel> lo
         SelfVersion? old = await db.SelfVersions.FindAsync(versionId);
         if (old is null)
             return $"There is no version {versionId}.";
-        return await Update(old.Text, $"Rolled back to version {versionId} ({old.CreatedAt:yyyy-MM-dd}).", "rollback");
+        return (await Update(old.Text, $"Rolled back to version {versionId} ({old.CreatedAt:yyyy-MM-dd}).", "rollback")).Problem;
     }
 
     public async Task<List<SelfVersion>> History()

@@ -2,35 +2,15 @@ using ALICE.Server.Prompts;
 
 namespace ALICE.Server.Brain;
 
-// ALICE's instructions, built from her brain folder:
-//   Brain/core.md  - fixed facts and values; only the user edits it
-//   Brain/self.md  - her personality; she rewrites it herself over time (Brain/Identity/SelfModel.cs)
-// Order: core.md, then the rules for her tools, then self.md LAST. Models weigh the end of their
-// instructions most, and a long block of plain tool rules at the end pulled her into a generic assistant
-// voice. So: core = what she is and must do, tools = how to use them, self = how she sounds (always).
-// Both files are read again whenever they change (no restart needed). The text stays the same between
-// requests otherwise, so OpenAI can keep caching it (cached input is cheaper).
-public class AliceInstructions(string brainFolder, ILogger<AliceInstructions> logger)
+public class Callosum(string identityFolder)
 {
-    public const string BrainFolder = "Brain";
-    public const string CoreFile = "core.md";
-    public const string SelfFile = "self.md";
+    // Runs after core.md and self.md are read.
+    public const string CallosumRule =
+        "Speak in the voice below (self.md) in every reply, even confirmations after using a tool. " +
+        "Where it conflicts with your core values, the core wins.";
 
-    // Used if core.md is missing, so she still knows her name.
-    public const string FallbackIdentity =
-        "You are A.L.I.C.E. (Autonomous Layered Intelligence Coordination Engine), a personal assistant " +
-        "built and run by your user. Use read_own_files to look at your own files when asked about yourself.";
-
-    // Put before self.md, so she knows which part is hers and that it applies to every reply.
-    public const string SelfHeading =
-        "# Who you are now (self.md): your voice\n\n" +
-        "Everything above says what you are and what to do; " +
-        "this says how you sound. Speak in this voice in EVERY reply: long or short, serious or trivial, " +
-        "including confirmations after using a tool. Never fall back to a generic assistant voice. " +
-        "Where this conflicts with your core values, the core wins.";
-
-    // How her tools must be used. Not identity: these keep her behaviour correct.
-    public static readonly string ToolRules = string.Join("\n\n",
+    // How her tools must be used. When to use a toll. When not to. How to treat the resuts.
+    public static readonly string ToolRules = Join(
         ReferenceData.Rules,
         MemoryTools.Rules,
         WebSearchTools.Rules,
@@ -39,129 +19,64 @@ public class AliceInstructions(string brainFolder, ILogger<AliceInstructions> lo
         ConsultTools.Rules,
         SelfFileTools.Rules);
 
+    // Everything built from the two files, rebuilt together whenever either one changes.
+    private sealed record Snapshot(string Text, string Identity, string Core, IReadOnlyList<VoiceExample> VoiceExamples);
+    private readonly CachedFile core = new(Path.Combine(identityFolder, "core.md"));
+    private readonly CachedFile self = new(Path.Combine(identityFolder, "self.md"));
+    private Snapshot? snapshot;
     private readonly Lock gate = new();
-    private readonly CachedFile core = new(Path.Combine(brainFolder, CoreFile));
-    private readonly CachedFile self = new(Path.Combine(brainFolder, SelfFile));
-    private string? text;
-    private string identity = "";
 
     public string SelfPath => self.Path;
 
-    // Everything: core, tool rules, then self last.
-    public string Text
+    // For chats: core, tool rules, then self last.
+    public string Text => Current.Text;
+
+    // Just who she is (core + self), without the tool rules. Used by her daily journal.
+    public string Identity => Current.Identity;
+
+    // Just core.md. Used by her weekly reflection, which gets self.md separately to edit it.
+    public string Core => Current.Core;
+
+    // The practice exchanges from self.md (see VoiceExample.cs), sent before each chat.
+    public IReadOnlyList<VoiceExample> VoiceExamples => Current.VoiceExamples;
+
+    // The latest snapshot: checks both files' "last saved" times and rebuilds everything if either changed.
+    private Snapshot Current
     {
         get
         {
             lock (gate)
             {
-                bool coreChanged = core.Refresh(logger);
-                bool selfChanged = self.Refresh(logger);
-                if (text is null || coreChanged || selfChanged)
-                {
-                    identity = BuildIdentity(core.Text, self.Text);
-                    text = Build(core.Text, self.Text);
-                    voiceExamples = ParseVoiceExamples(self.Text);
-                }
-                return text;
+                bool coreChanged = core.Refresh();
+                bool selfChanged = self.Refresh();
+                if (snapshot is null || coreChanged || selfChanged)
+                    snapshot = new Snapshot(
+                        Build(core.Text, self.Text),
+                        BuildIdentity(core.Text, self.Text),
+                        Clean(core.Text),
+                        VoiceExample.Parse(self.Text));
+                return snapshot;
             }
         }
-    }
-
-    // Just who she is (core + self), without the tool rules. Used by her journal and reflection.
-    public string Identity
-    {
-        get
-        {
-            lock (gate)
-            {
-                _ = Text;   // reloads the files if they changed
-                return identity;
-            }
-        }
-    }
-
-    // Just core.md (or the fallback). Used by her weekly reflection, which gets self.md separately.
-    public string Core
-    {
-        get
-        {
-            lock (gate)
-            {
-                _ = Text;
-                return CoreOrFallback(core.Text);
-            }
-        }
-    }
-
-    // The example exchanges from self.md's "## How you sound" section ("User: ..." / "ALICE: ..." lines).
-    // ChatPipeline sends them as a short practice conversation before the real one: models copy the tone of
-    // their own earlier replies far more than they follow a description of it.
-    public IReadOnlyList<VoiceExample> VoiceExamples
-    {
-        get
-        {
-            lock (gate)
-            {
-                _ = Text;
-                return voiceExamples;
-            }
-        }
-    }
-
-    private List<VoiceExample> voiceExamples = [];
-    public const string ExamplesHeading = "## How you sound";
-    public const int MaxVoiceExamples = 6;
-
-    public static List<VoiceExample> ParseVoiceExamples(string? self)
-    {
-        var examples = new List<VoiceExample>();
-        if (string.IsNullOrWhiteSpace(self))
-            return examples;
-        string[] lines = self.Replace("\r\n", "\n").Split('\n');
-        int start = Array.FindIndex(lines, l => l.TrimStart().StartsWith(ExamplesHeading, StringComparison.OrdinalIgnoreCase));
-        if (start < 0)
-            return examples;
-
-        string? user = null, alice = null;
-        void Flush()
-        {
-            if (!string.IsNullOrWhiteSpace(user) && !string.IsNullOrWhiteSpace(alice) && examples.Count < MaxVoiceExamples)
-                examples.Add(new VoiceExample(user.Trim(), alice.Trim()));
-            user = alice = null;
-        }
-        foreach (string line in lines.Skip(start + 1))
-        {
-            if (line.StartsWith("## "))
-                break;   // the next section
-            if (line.StartsWith("User:", StringComparison.OrdinalIgnoreCase))
-            {
-                Flush();
-                user = line[5..];
-            }
-            else if (line.StartsWith("ALICE:", StringComparison.OrdinalIgnoreCase) && user is not null)
-                alice = line[6..];
-            else if (alice is not null)
-                alice += "\n" + line;   // a reply can span several lines
-            else if (user is not null && line.Trim().Length > 0)
-                user += "\n" + line;
-        }
-        Flush();
-        return examples;
     }
 
     // Who she is, for the journal: core then self (no tool rules).
     public static string BuildIdentity(string? core, string? self) =>
-        CoreOrFallback(core) + SelfSection(self);
+        Join(Clean(core), SelfSection(self));
 
     // Her instructions for chats: core, tool rules, then self last.
+    // A missing file is just left out.
     public static string Build(string? core, string? self) =>
-        CoreOrFallback(core) + "\n\n" + ToolRules + SelfSection(self);
+        Join(Clean(core), ToolRules, SelfSection(self));
 
-    private static string CoreOrFallback(string? core) =>
-        string.IsNullOrWhiteSpace(core) ? FallbackIdentity : core.Trim();
+    private static string Clean(string? text) => (text ?? "").Trim();
 
     private static string SelfSection(string? self) =>
-        string.IsNullOrWhiteSpace(self) ? "" : "\n\n" + SelfHeading + "\n\n" + self.Trim();
+        string.IsNullOrWhiteSpace(self) ? "" : CallosumRule + "\n\n" + self.Trim();
+
+    // The parts that aren't empty, with a blank line between each.
+    private static string Join(params string[] parts) =>
+        string.Join("\n\n", parts.Where(p => p.Length > 0));
 
     // One file, re-read only when its last-write time changes.
     private sealed class CachedFile(string path)
@@ -172,7 +87,8 @@ public class AliceInstructions(string brainFolder, ILogger<AliceInstructions> lo
         private bool loaded;
 
         // Returns true when the text changed (or was read for the first time).
-        public bool Refresh(ILogger logger)
+        // A file that's missing or can't be read counts as empty.
+        public bool Refresh()
         {
             DateTime written = File.Exists(Path) ? File.GetLastWriteTimeUtc(Path) : DateTime.MinValue;
             if (loaded && written == loadedWriteTime)
@@ -185,15 +101,9 @@ public class AliceInstructions(string brainFolder, ILogger<AliceInstructions> lo
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                logger.LogWarning("Couldn't read {File} ({Reason}).", Path, ex.Message);
                 Text = null;
             }
-            if (string.IsNullOrWhiteSpace(Text))
-                logger.LogWarning("{File} is missing or empty.", Path);
             return true;
         }
     }
 }
-
-// One practice exchange from self.md: what the user says, and how ALICE answers in her voice.
-public record VoiceExample(string User, string Alice);

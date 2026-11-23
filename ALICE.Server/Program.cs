@@ -25,6 +25,14 @@ builder.Services.AddSingleton(sp =>
         new ResponsesClientOptions { NetworkTimeout = TimeSpan.FromMinutes(3) });
 });
 
+// ALICE's own model, run by Ollama on this computer (Services/OllamaChat.cs). When "Ollama:Enabled" is true,
+// her chat replies come from it; OpenAI still does summaries, the journal, memory clean-up and embeddings.
+var ollamaSettings = new OllamaSettings();
+builder.Configuration.GetSection("Ollama").Bind(ollamaSettings);
+builder.Services.AddSingleton(ollamaSettings);
+// A long first reply includes loading her into the GPU, so allow 5 minutes.
+builder.Services.AddHttpClient<OllamaChat>(http => http.Timeout = TimeSpan.FromMinutes(5));
+
 // ALICE's helpers. "Scoped" = a fresh one for every request (they keep per-request totals and notes).
 builder.Services.AddScoped<OpenAIService>();
 builder.Services.AddScoped<IMemoryAI>(sp => sp.GetRequiredService<OpenAIService>());
@@ -57,14 +65,14 @@ builder.Services.AddSingleton<IClaudeCritic>(sp =>
     var client = string.IsNullOrWhiteSpace(key) ? null : new Anthropic.AnthropicClient { ApiKey = key };
     return new ClaudeCritic(client, agentSettings, criticSettings, sp.GetRequiredService<ILogger<ClaudeCritic>>());
 });
-// ALICE's identity: Brain/core.md (yours, fixed) + Brain/self.md (hers, evolving), re-read when they change.
+// ALICE's identity: Brain/Identity/core.md (yours, fixed) + self.md (hers, evolving), joined by her callosum
+// and re-read when they change.
 // SelfModel is how self.md gets changed, keeping every version. Also her read-only view of her own project.
-builder.Services.AddSingleton(sp => new AliceInstructions(
-    Path.Combine(builder.Environment.ContentRootPath, AliceInstructions.BrainFolder),
-    sp.GetRequiredService<ILogger<AliceInstructions>>()));
+builder.Services.AddSingleton(new Callosum(
+    Path.Combine(builder.Environment.ContentRootPath, "Brain", "Identity")));
 builder.Services.AddScoped(sp => new SelfModel(
     sp.GetRequiredService<AliceDbContext>(),
-    sp.GetRequiredService<AliceInstructions>().SelfPath,
+    sp.GetRequiredService<Callosum>().SelfPath,
     sp.GetRequiredService<ILogger<SelfModel>>()));
 builder.Services.AddSingleton(new SelfFiles(Path.Combine(builder.Environment.ContentRootPath, "..")));
 
@@ -73,7 +81,7 @@ builder.Services.AddSingleton(new SelfFiles(Path.Combine(builder.Environment.Con
 builder.Services.AddScoped(sp => new DailyJournal(
     sp.GetRequiredService<AliceDbContext>(),
     sp.GetRequiredService<OpenAIService>(),
-    () => sp.GetRequiredService<AliceInstructions>().Identity,
+    () => sp.GetRequiredService<Callosum>().Identity,
     TimeZoneInfo.Local,
     sp.GetRequiredService<ILogger<DailyJournal>>()));
 // Her weekly reflection: once a week is over, she may change self.md on her own (Brain/Reflection/).
@@ -81,7 +89,7 @@ builder.Services.AddScoped(sp => new WeeklyReflection(
     sp.GetRequiredService<AliceDbContext>(),
     sp.GetRequiredService<OpenAIService>(),
     sp.GetRequiredService<SelfModel>(),
-    () => sp.GetRequiredService<AliceInstructions>().Core,
+    () => sp.GetRequiredService<Callosum>().Core,
     TimeZoneInfo.Local,
     sp.GetRequiredService<ILogger<WeeklyReflection>>()));
 builder.Services.AddHostedService<JournalJob>();
