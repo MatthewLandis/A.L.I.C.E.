@@ -263,6 +263,21 @@ describe('Chat', () => {
     expect(fake.requests[0].message).toBe('line one');
   });
 
+  it('empties the box even when Enter comes before the page has updated', () => {
+    const fixture = TestBed.createComponent(Chat);
+    fixture.detectChanges();
+    const box: HTMLTextAreaElement = fixture.nativeElement.querySelector('form textarea');
+
+    // Type and press Enter with no page update in between (a fast typist, or a paste then Enter).
+    box.value = 'hello';
+    box.dispatchEvent(new Event('input'));
+    fixture.componentInstance.onKeydown(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    fixture.detectChanges();
+
+    expect(fake.requests[0].message).toBe('hello');
+    expect(box.value).toBe(''); // used to keep "hello" and add the next message onto it
+  });
+
   it('shows a spinner until the first words arrive', () => {
     const fixture = TestBed.createComponent(Chat);
     const chat = fixture.componentInstance;

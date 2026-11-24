@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common'; // step 1: bring DatePipe into this file
 import { FormsModule } from '@angular/forms'; // gives <form> the (ngSubmit) event, which stops the page reload
 import { RouterLink } from '@angular/router'; // lets the HTML link to the Memory page
@@ -28,6 +28,8 @@ export class Chat {
 
   readonly messages = signal<ChatMessage[]>([]);
   readonly draft = signal('');
+  // The message box itself (#messageBox in chat.html), so send() can empty it directly. See send().
+  private readonly messageBox = viewChild<ElementRef<HTMLTextAreaElement>>('messageBox');
   readonly sending = signal(false);
   readonly conversationId = signal<number | null>(null); // set by the server after the first message
   readonly conversations = signal<ConversationInfo[]>([]); // past chats, newest first
@@ -91,6 +93,11 @@ export class Chat {
     this.pending.set([]);
     this.attachError.set('');
     this.draft.set('');
+    // Also empty the box on screen ourselves. Angular updates the page a moment after each event, so if
+    // Enter comes right after the last keystroke, the box never showed draft = "your text" to Angular:
+    // it still thinks the box says "", sees "" again, and leaves your old text sitting in the box.
+    const box = this.messageBox()?.nativeElement;
+    if (box) box.value = '';
     this.streamReply({
       conversationId: temporary ? null : this.conversationId(),
       message: text, requestId, temporary, history,

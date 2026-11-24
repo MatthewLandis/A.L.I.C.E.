@@ -296,7 +296,7 @@
   <form (ngSubmit)="send()" (dragover)="$event.preventDefault()" (drop)="onDrop($event)">
     <button type="button" class="attach" (click)="picker.click()" aria-label="Attach files" title="Attach files">+</button>
     <input #picker type="file" multiple hidden [accept]="acceptedFiles" (change)="onFilesPicked(picker)" />
-    <textarea rows="1"
+    <textarea #messageBox rows="1"
               placeholder="How may I assist you?"
               [value]="draft()"
               (input)="draft.set($any($event.target).value)"
