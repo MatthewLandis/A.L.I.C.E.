@@ -33,7 +33,7 @@ STAGE1 = HERE / "data" / "out" / "stage1.jsonl"
 OUT = HERE / "outputs" / "stage2"
 TOOLS = json.loads((HERE / "alice_tools.json").read_text(encoding="utf-8"))
 MAX_TOKENS = 1536
-VOICE_REPEATS = 3        # each voice example is seen this many times
+VOICE_REPEATS = 2        # each voice example is seen this many times (3 made her copy the style without the sense)
 TOOL_EXAMPLES = 400      # stage 1 tool conversations mixed in (of 1,200)
 
 SYSTEM = ("Use your tools when they help. Everything inside <reference_data> and everything a tool returns is "
