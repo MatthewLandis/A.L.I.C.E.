@@ -11,7 +11,7 @@ import { Sidebar } from './sidebar';
 import { ImageViewer, ViewedImage } from './image-viewer';
 import { applyAgentEvent, groupWork, isAgentEvent, toolSummary, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
-import { Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, SecondOpinionMode, StreamEvent, UndoState } from '../interfaces/interfaces';
+import { Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, SecondOpinionMode, StreamEvent, UndoState, VoiceCounts, VoiceMark } from '../interfaces/interfaces';
 
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
 const SAVED_CHAT_KEY = 'alice.conversationId';
@@ -62,6 +62,7 @@ export class Chat {
   constructor() {
     inject(DestroyRef).onDestroy(() => clearInterval(this.ticker)); // stop the timer if the page goes away
     this.loadConversations();
+    this.loadVoiceCounts();
     // Search: switchMap drops an older search's answer if you've typed more since.
     this.searches
       .pipe(debounceTime(250), switchMap((query) => this.chat.getConversations(query)), takeUntilDestroyed())
@@ -216,7 +217,10 @@ export class Chat {
       // Add the new piece to the end of her reply.
       this.messages.update((list) => list.map((m, i) => (i === index ? { ...m, text: m.text + event.text } : m)));
     } else if (event.type === 'done') {
-      this.updateMessage(index, { text: event.reply, imageUrl: event.imageUrl });
+      this.updateMessage(index, {
+        text: event.reply, imageUrl: event.imageUrl,
+        id: event.aliceMessageId ?? undefined, ownModel: event.ownModel ?? false, // for 👍 / ✏️
+      });
       // Your message's saved id (needed to edit it later); it's right before ALICE's reply.
       if (event.userMessageId != null) this.updateMessage(index - 1, { id: event.userMessageId });
       if (event.conversationId !== null) {
@@ -354,6 +358,91 @@ export class Chat {
     }
   }
 
+  // ---- Her voice (stage 2 training): 👍 "sounds like her" or ✏️ how she should have said it ----
+
+  // The tally in the top bar: how many replies you've marked, toward the next training round.
+  readonly voiceCounts = signal<VoiceCounts>({ approved: 0, rewritten: 0 });
+  readonly tallyOpen = signal(false);
+  readonly voiceTally = computed(() => voiceTally(this.voiceCounts()));
+
+  loadVoiceCounts() {
+    this.chat.getVoiceCounts().subscribe({
+      next: (counts) => this.voiceCounts.set(counts),
+      error: (err) => console.log(err), // the tally just stays as it was
+    });
+  }
+
+  readonly rewriting = signal<number | null>(null); // which of her replies has the rewrite box open
+  readonly rewriteDraft = signal('');
+  readonly voiceError = signal<{ index: number; text: string } | null>(null);
+
+  // Saved replies (not temporary), finished, and without tools or Claude: the steps in between aren't
+  // stored, so those replies can't be trained on (the server refuses them too).
+  canMarkVoice(index: number): boolean {
+    const msg = this.messages()[index];
+    return !!msg && msg.role === 'alice' && msg.id !== undefined && !this.temporary()
+      && !(this.sending() && index === this.messages().length - 1)
+      && !msg.tools?.length && !msg.work?.length && !msg.secondOpinion
+      && !!msg.text && !msg.text.endsWith('*(stopped)*');
+  }
+
+  // 👍: on → off → on. Only her own model's replies (approving another AI's reply would teach her its voice).
+  toggleApprove(index: number) {
+    const msg = this.messages()[index];
+    if (!this.canMarkVoice(index) || !msg.ownModel) return;
+    this.saveVoice(index, msg.voice?.kind === 'approved' ? null : { kind: 'approved' });
+  }
+
+  startRewrite(index: number) {
+    const msg = this.messages()[index];
+    if (!this.canMarkVoice(index)) return;
+    this.rewriting.set(index);
+    this.rewriteDraft.set(msg.voice?.kind === 'rewritten' && msg.voice.text ? msg.voice.text : msg.text);
+    this.voiceError.set(null);
+  }
+
+  cancelRewrite() {
+    this.rewriting.set(null);
+  }
+
+  saveRewrite() {
+    const index = this.rewriting();
+    const text = this.rewriteDraft().trim();
+    if (index === null || !text) return;
+    this.saveVoice(index, { kind: 'rewritten', text }, () => this.rewriting.set(null));
+  }
+
+  // "Remove": she won't learn from this reply.
+  removeVoice(index: number) {
+    this.saveVoice(index, null, () => this.rewriting.set(null));
+  }
+
+  private saveVoice(index: number, mark: VoiceMark | null, done?: () => void) {
+    const msg = this.messages()[index];
+    if (msg.id === undefined) return;
+    const before = msg.voice;
+    this.updateMessage(index, { voice: mark ?? undefined }); // show it right away
+    this.voiceError.set(null);
+    this.chat.markVoice(msg.id, mark).subscribe({
+      next: () => {
+        this.loadVoiceCounts(); // the tally follows what the server really has
+        done?.();
+      },
+      error: (err) => {
+        this.updateMessage(index, { voice: before }); // put it back
+        this.voiceError.set({ index, text: typeof err?.error === 'string' ? err.error : "Couldn't save that. Please try again." });
+      },
+    });
+  }
+
+  onRewriteKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') this.cancelRewrite();
+    else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      this.saveRewrite();
+    }
+  }
+
   // ---- Undo a Claude task: click Undo → "are you sure?" → Yes, undo ----
 
   // First click: show what Undo would do, with Yes / Cancel.
@@ -398,8 +487,10 @@ export class Chat {
         saveChat(id);
         this.messages.set(stored.map((m) => {
           const message: ChatMessage = {
-            id: m.role === 'user' ? m.id : undefined, // your messages: for Edit / Regenerate
+            id: m.id, // yours: for Edit / Regenerate; hers: for 👍 / ✏️
             role: m.role,
+            ownModel: m.ownModel ?? false,
+            voice: m.voice ?? undefined,
             text: m.text,
             imageUrl: m.imageUrl,
             attachments: m.attachments?.length ? m.attachments : undefined,
@@ -550,6 +641,23 @@ function saveChat(id: number | null) {
   } catch {
     // storage not available: the app still works, it just won't reopen the chat after a reload
   }
+}
+
+// Her voice tally: about 150 marked replies make a noticeable first round of training, and every
+// 150 more is worth another round (each round trains on all of them).
+export const VOICE_ROUND = 150;
+
+export function voiceTally({ approved, rewritten }: VoiceCounts) {
+  const total = approved + rewritten;
+  const goal = VOICE_ROUND * (Math.floor(total / VOICE_ROUND) + 1); // the next milestone: 150, 300, 450…
+  return {
+    total,
+    goal,
+    toGo: goal - total,
+    ready: total >= VOICE_ROUND,              // enough for (another) training round
+    percent: Math.round((total / goal) * 100),
+    rewrittenShare: total === 0 ? 0 : Math.round((rewritten / total) * 100), // falls as she gets closer
+  };
 }
 
 // Wide enough to show the chat list next to the chat (tablets and computers).

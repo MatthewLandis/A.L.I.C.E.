@@ -248,6 +248,10 @@ namespace ALICE.Server.Migrations
                     b.Property<int?>("InputTokens")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Model")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<int?>("OutputTokens")
                         .HasColumnType("integer");
 
@@ -351,6 +355,39 @@ namespace ALICE.Server.Migrations
                     b.ToTable("SelfVersions");
                 });
 
+            modelBuilder.Entity("ALICE.Server.Data.VoiceMark", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("MessageId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Text")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique();
+
+                    b.ToTable("VoiceMarks");
+                });
+
             modelBuilder.Entity("ALICE.Server.Data.Attachment", b =>
                 {
                     b.HasOne("ALICE.Server.Data.Message", "Message")
@@ -394,6 +431,17 @@ namespace ALICE.Server.Migrations
                     b.Navigation("Conversation");
                 });
 
+            modelBuilder.Entity("ALICE.Server.Data.VoiceMark", b =>
+                {
+                    b.HasOne("ALICE.Server.Data.Message", "Message")
+                        .WithOne("VoiceMark")
+                        .HasForeignKey("ALICE.Server.Data.VoiceMark", "MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Message");
+                });
+
             modelBuilder.Entity("ALICE.Server.Data.Conversation", b =>
                 {
                     b.Navigation("Messages");
@@ -404,6 +452,8 @@ namespace ALICE.Server.Migrations
                     b.Navigation("Attachments");
 
                     b.Navigation("Image");
+
+                    b.Navigation("VoiceMark");
                 });
 #pragma warning restore 612, 618
         }

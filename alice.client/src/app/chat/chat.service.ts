@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, retry, throwError, timer } from 'rxjs';
-import { ChatRequest, ChatResponse, ConversationInfo, StoredMessage, StreamEvent, UndoResult } from '../interfaces/interfaces';
+import { ChatRequest, ChatResponse, ConversationInfo, StoredMessage, StreamEvent, UndoResult, VoiceCounts, VoiceMark } from '../interfaces/interfaces';
 
 // When the app starts, the page can load before the .NET server is listening. The dev proxy then
 // answers with an error (or nothing). Keep trying every 2 seconds for up to 30 seconds, so the
@@ -89,6 +89,18 @@ export class ChatService {
   }
 
   // All messages of one chat, to show it again (e.g. after a page reload).
+  // The voice tally: how many replies you've 👍'd and ✏️'d.
+  getVoiceCounts(): Observable<VoiceCounts> {
+    return waitForServer(this.http.get<VoiceCounts>('/api/voice'));
+  }
+
+  // 👍 / ✏️ on one of her replies (for training her voice), or remove it (mark = null).
+  markVoice(messageId: number, mark: VoiceMark | null): Observable<void> {
+    return mark === null
+      ? this.http.delete<void>(`/api/voice/${messageId}`)
+      : this.http.put<void>(`/api/voice/${messageId}`, mark);
+  }
+
   getMessages(conversationId: number): Observable<StoredMessage[]> {
     return waitForServer(this.http.get<StoredMessage[]>(`/api/conversations/${conversationId}/messages`));
   }

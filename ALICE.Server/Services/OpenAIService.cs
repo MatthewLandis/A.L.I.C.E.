@@ -64,6 +64,7 @@ public record Redaction(int Id, string Text, bool Changed);
 public class OpenAIService(ResponsesClient client, IConfiguration config, ILogger<OpenAIService> logger) : IMemoryAI, IJournalAI, IReflectionAI
 {
     private readonly string model = config["OpenAI:Model"]!;
+    public string Model => model;
 
     // Token totals for this request (all calls added together).
     public int Calls { get; private set; }

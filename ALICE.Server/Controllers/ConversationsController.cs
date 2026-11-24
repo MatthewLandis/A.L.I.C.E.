@@ -12,8 +12,10 @@ public record RenameRequest(string? Title);
 // AgentLog: Claude's work events for this reply (a JSON list), or null.
 // Attachments: the files you attached to this message (empty list if none).
 // Id: the message's id (used by Edit / Regenerate).
+// OwnModel: her own model wrote this reply. Voice: your 👍 / ✏️ on it (null if none).
 public record StoredMessage(int Id, string Role, string Text, DateTime CreatedAt, string? ImageUrl, JsonElement? AgentLog,
-    List<AttachmentInfo> Attachments);
+    List<AttachmentInfo> Attachments, bool OwnModel = false, VoiceInfo? Voice = null);
+public record VoiceInfo(string Kind, string? Text);
 public record AttachmentInfo(string Name, string ContentType, string Url);
 
 // Lets Angular show past chats and reopen one after a page reload.
@@ -124,6 +126,9 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
                 m.Id, m.Role, m.Text, m.CreatedAt, ImageId = m.Image != null ? (int?)m.Image.Id : null, m.AgentLog,
                 // just names and ids, not the file bytes
                 Files = m.Attachments.OrderBy(a => a.Id).Select(a => new { a.Id, a.FileName, a.ContentType }).ToList(),
+                m.Model,
+                VoiceKind = m.VoiceMark != null ? m.VoiceMark.Kind : null,
+                VoiceText = m.VoiceMark != null ? m.VoiceMark.Text : null,
             })
             .ToListAsync();
 
@@ -134,7 +139,9 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
                 m.CreatedAt,
                 m.ImageId is int imageId ? "/api/images/" + imageId : null,
                 m.AgentLog is null ? null : JsonDocument.Parse(m.AgentLog).RootElement.Clone(),
-                m.Files.Select(f => new AttachmentInfo(f.FileName, f.ContentType, "/api/attachments/" + f.Id)).ToList()))
+                m.Files.Select(f => new AttachmentInfo(f.FileName, f.ContentType, "/api/attachments/" + f.Id)).ToList(),
+                m.Model?.StartsWith(Services.ChatPipeline.OwnModelPrefix) == true,
+                m.VoiceKind is null ? null : new VoiceInfo(m.VoiceKind, m.VoiceText)))
             .ToList();
     }
 }

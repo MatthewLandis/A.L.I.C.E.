@@ -31,7 +31,9 @@ public record HistoryItem(string Role, string Text);
 // What Angular gets back. ConversationId is null for temporary chats.
 // ImageUrl is null unless ALICE created an image ("/api/images/4", or a data: URL in temporary chats).
 // UserMessageId: the id of your saved message (for Edit / Regenerate); null in temporary chats.
-public record ChatResponse(int? ConversationId, string Reply, string? ImageUrl, int? UserMessageId = null);
+// AliceMessageId: her saved reply's id (for 👍 / ✏️); OwnModel: true when her own model wrote it.
+public record ChatResponse(int? ConversationId, string Reply, string? ImageUrl, int? UserMessageId = null,
+    int? AliceMessageId = null, bool OwnModel = false);
 
 public class ConversationNotFoundException(int id) : Exception($"Conversation {id} does not exist.");
 
@@ -210,6 +212,7 @@ public class ChatPipeline(
                 ConversationId = conversation.Id,
                 Role = "alice",
                 Text = reply,
+                Model = ModelName,
                 Image = newImage,
                 InputTokens = ai.InputTokens + ownInputTokens,
                 CachedTokens = ai.CachedTokens,
@@ -227,9 +230,13 @@ public class ChatPipeline(
             await EmbedNow(userMessage, aliceMessage);
 
             string? imageUrl = newImage is null ? null : $"/api/images/{newImage.Id}";
-            return new ChatResponse(conversation.Id, reply, imageUrl, userMessage.Id);
+            return new ChatResponse(conversation.Id, reply, imageUrl, userMessage.Id, aliceMessage.Id, ownModel.Enabled);
         }
     }
+
+    // Which model wrote her reply, saved on it: "ollama:alice:stage1" (her own) or "openai:…".
+    public const string OwnModelPrefix = "ollama:";
+    private string ModelName => ownModel.Enabled ? OwnModelPrefix + ownModel.Model : "openai:" + ai.Model;
 
     // The example exchanges from self.md, sent as a short practice conversation right after her reference data,
     // so the real conversation starts with her voice already set (see Callosum.VoiceExamples).
@@ -808,10 +815,11 @@ public class ChatPipeline(
         var reply = await db.Messages
             .Where(m => m.ConversationId == userMessage.ConversationId && m.Id > userMessage.Id && m.Role == "alice")
             .OrderBy(m => m.Id)
-            .Select(m => new { m.Text, ImageId = m.Image != null ? (int?)m.Image.Id : null })
+            .Select(m => new { m.Id, m.Text, m.Model, ImageId = m.Image != null ? (int?)m.Image.Id : null })
             .FirstOrDefaultAsync();
         return reply is null ? null
-            : new ChatResponse(userMessage.ConversationId, reply.Text, reply.ImageId is int i ? $"/api/images/{i}" : null, userMessage.Id);
+            : new ChatResponse(userMessage.ConversationId, reply.Text, reply.ImageId is int i ? $"/api/images/{i}" : null, userMessage.Id,
+                reply.Id, reply.Model?.StartsWith(OwnModelPrefix) == true);
     }
 
     // Folds the oldest messages into the summary when the chat gets big (see ContextWindow for the rules).

@@ -15,6 +15,7 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
     public DbSet<SelfVersion> SelfVersions => Set<SelfVersion>();
     public DbSet<Disagreement> Disagreements => Set<Disagreement>();
     public DbSet<Reflection> Reflections => Set<Reflection>();
+    public DbSet<VoiceMark> VoiceMarks => Set<VoiceMark>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -40,6 +41,15 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
             .WithMany()
             .HasForeignKey(m => m.MessageId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        // Your 👍 / ✏️ on a reply: one per reply, deleted with it (Edit / Regenerate, deleting the chat).
+        modelBuilder.Entity<VoiceMark>()
+            .HasOne(v => v.Message)
+            .WithOne(m => m.VoiceMark)
+            .HasForeignKey<VoiceMark>(v => v.MessageId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<VoiceMark>().Property(v => v.Kind).HasMaxLength(16);
+        modelBuilder.Entity<Message>().Property(m => m.Model).HasMaxLength(100);
 
         // Each request Id can only be stored once (Postgres allows many empty/NULL ones).
         modelBuilder.Entity<Message>().HasIndex(m => m.RequestId).IsUnique();

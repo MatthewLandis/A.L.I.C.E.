@@ -38,6 +38,13 @@ public class Message
     // chat shows the same work view. Null when Claude wasn't used.
     public string? AgentLog { get; set; }
 
+    // Only on ALICE's replies: which model wrote it, e.g. "ollama:alice:stage1" (her own) or "openai:gpt-6.2-astra".
+    // Null on replies from before this was recorded. Only her own model's replies can be 👍'd for her voice.
+    public string? Model { get; set; }
+
+    // Your 👍 / ✏️ on this reply for training her voice (null if you haven't marked it).
+    public VoiceMark? VoiceMark { get; set; }
+
     // Only on ALICE's replies: estimated cost in US dollars (null until prices are set in appsettings.json).
     public decimal? CostUsd { get; set; }
 

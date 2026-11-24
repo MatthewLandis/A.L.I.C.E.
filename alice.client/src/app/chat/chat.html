@@ -29,6 +29,31 @@
           <option value="always">Always</option>
         </select>
       </label>
+      <!-- Her voice tally: replies you've 👍'd / ✏️'d, toward the next training round. Click for details. -->
+      <div class="voice-tally">
+        <button type="button" (click)="tallyOpen.set(!tallyOpen())" [attr.aria-expanded]="tallyOpen()"
+                title="Replies you've marked for her voice training">
+          Voice {{ voiceTally().total }}/{{ voiceTally().goal }}
+          <progress [value]="voiceTally().total" [max]="voiceTally().goal" aria-hidden="true"></progress>
+        </button>
+        @if (tallyOpen()) {
+        <div class="tally-panel" role="dialog" aria-label="Voice training tally">
+          <p class="tally-total"><strong>{{ voiceTally().total }}</strong> replies marked</p>
+          <ul>
+            <li>👍 Sounds like her: <strong>{{ voiceCounts().approved }}</strong></li>
+            <li>✏️ Rewritten: <strong>{{ voiceCounts().rewritten }}</strong></li>
+          </ul>
+          @if (voiceTally().ready) {
+          <p class="tally-ready">Enough to train her voice. Next milestone: {{ voiceTally().goal }} ({{ voiceTally().toGo }} to go).</p>
+          } @else {
+          <p>{{ voiceTally().toGo }} more until her first voice training ({{ voiceTally().percent }}%).</p>
+          }
+          @if (voiceTally().total > 0) {
+          <p class="tally-hint">You rewrote {{ voiceTally().rewrittenShare }}% of them. That number falls as she starts sounding like herself.</p>
+          }
+        </div>
+        }
+      </div>
       <a routerLink="/memory">Memory</a>
       <a routerLink="/journal">Journal</a>
     </nav>
@@ -211,6 +236,25 @@
           <img [src]="msg.imageUrl" alt="Image created by ALICE" />
         </button>
         }
+        @if (rewriting() === $index) {
+        <!-- ✏️ Rewrite: how she should have said it. Only her training sees it; the chat keeps her original.
+             Ctrl+Enter saves, Esc cancels. -->
+        <div class="edit-box rewrite-box">
+          <small>How should she have said it? Only her voice training uses this. The chat keeps her original.</small>
+          <textarea [value]="rewriteDraft()" (input)="rewriteDraft.set($any($event.target).value)"
+                    (keydown)="onRewriteKeydown($event)" aria-label="Rewrite her reply"></textarea>
+          <div class="message-actions">
+            @if (msg.voice) {
+            <button type="button" (click)="removeVoice($index)" title="She won't learn from this reply">Remove mark</button>
+            }
+            <button type="button" (click)="cancelRewrite()">Cancel</button>
+            <button type="button" class="primary" (click)="saveRewrite()" [disabled]="!rewriteDraft().trim()">Save rewrite</button>
+          </div>
+        </div>
+        }
+        @if (voiceError()?.index === $index) {
+        <p class="voice-error" role="alert">{{ voiceError()?.text }}</p>
+        }
         <div class="message-actions">
           <!-- Copy and Regenerate once she has finished (Regenerate only on her newest reply). -->
           @if (msg.text && !(sending() && $last)) {
@@ -218,6 +262,19 @@
           @if ($last && canAnswerAgain($index - 1)) {
           <button type="button" (click)="regenerate($index)" title="Answer again">↻ Regenerate</button>
           }
+          }
+          <!-- Her voice (stage 2 training): 👍 only on her own model's replies; ✏️ on any saved reply without tools. -->
+          @if (canMarkVoice($index)) {
+          @if (msg.ownModel) {
+          <button type="button" [class.marked]="msg.voice?.kind === 'approved'" [attr.aria-pressed]="msg.voice?.kind === 'approved'"
+                  (click)="toggleApprove($index)" title="Sounds like her: she learns from this reply in her voice training">
+            👍 {{ msg.voice?.kind === 'approved' ? 'Sounds like her ✓' : 'Sounds like her' }}
+          </button>
+          }
+          <button type="button" [class.marked]="msg.voice?.kind === 'rewritten'" (click)="startRewrite($index)"
+                  title="Write how she should have said it: she learns from your version">
+            ✏️ {{ msg.voice?.kind === 'rewritten' ? 'Rewritten ✓' : 'Rewrite' }}
+          </button>
           }
           <small class="time">{{ msg.time | date: 'shortTime' }}</small>
         </div>

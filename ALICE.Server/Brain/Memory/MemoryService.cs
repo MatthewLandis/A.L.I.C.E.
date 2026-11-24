@@ -158,6 +158,28 @@ public partial class MemoryService(AliceDbContext db, IMemoryAI ai, IHistorySear
             redacted++;
         }
 
+        // 2b. Your rewrites of her replies (for training her voice) in the chats that might mention it:
+        //     the same treatment, so an erased fact can't come back through her training.
+        var chats = candidates.Values.Select(m => m.ConversationId).Append(ConversationId).ToHashSet();
+        var rewrites = await db.VoiceMarks
+            .Where(v => v.Text != null && chats.Contains(v.Message.ConversationId))
+            .Take(MaxEraseCandidates)
+            .ToListAsync();
+        int rewritesRedacted = 0;
+        if (rewrites.Count > 0)
+        {
+            var byId = rewrites.ToDictionary(v => v.Id);
+            foreach (Redaction r in await ai.Redact(fact, rewrites.Select(v => new MessageText(v.Id, v.Text!)).ToList()))
+            {
+                if (r.Changed && byId.TryGetValue(r.Id, out VoiceMark? mark) && r.Text != mark.Text)
+                {
+                    mark.Text = r.Text;
+                    mark.UpdatedAt = DateTime.UtcNow;
+                    rewritesRedacted++;
+                }
+            }
+        }
+
         // 3. Rewrite the summaries of every chat that had a redacted message (and this chat).
         int summaries = 0;
         foreach (int conversationId in changedConversations)
@@ -174,6 +196,8 @@ public partial class MemoryService(AliceDbContext db, IMemoryAI ai, IHistorySear
             candidates.Count, redacted, summaries);
 
         string report = $" Erased it from {redacted} of {candidates.Count} checked stored message(s) and {summaries} summary(ies).";
+        if (rewritesRedacted > 0)
+            report += $" Also erased it from {rewritesRedacted} of the user's rewrites of your replies.";
         if (candidates.Count >= MaxEraseCandidates)
             report += $" Only the {MaxEraseCandidates} most likely messages were checked, so other mentions may remain.";
         return report;

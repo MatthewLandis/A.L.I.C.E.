@@ -5,8 +5,10 @@ export interface ChatResponse {
 }
 
 export interface ChatMessage {
-  id?: number;                 // your saved message's id (for Edit / Regenerate); not set on ALICE's replies
+  id?: number;                 // the saved message's id: yours for Edit / Regenerate, hers for 👍 / ✏️ (not set in temporary chats)
   role: 'user' | 'alice';
+  ownModel?: boolean;          // her own model wrote this reply (only those can be 👍'd)
+  voice?: VoiceMark;           // your 👍 / ✏️ on this reply, for training her voice
   text: string;
   time: Date;
   imageUrl?: string | null;    // ? = optional: only some messages have an image
@@ -16,6 +18,18 @@ export interface ChatMessage {
   undo?: UndoState;            // set when Claude changed files: the Undo button under the reply
   secondOpinion?: SecondOpinion; // Claude's "Claude adds…" card (when Claude added something or disagreed)
   tools?: ToolUse[];           // every tool ALICE used for this reply, in order (the tool trace)
+}
+
+// Your mark on one of her replies (stage 2 training): 👍 "sounds like her", or ✏️ how she should have said it.
+export interface VoiceMark {
+  kind: 'approved' | 'rewritten';
+  text?: string | null; // your rewrite (only for 'rewritten')
+}
+
+// From /api/voice: how many of her replies you've marked so far.
+export interface VoiceCounts {
+  approved: number;
+  rewritten: number;
 }
 
 // One tool ALICE used, e.g. { tool: 'read_file', label: 'Read file', detail: 'ALICE.Server/Identity/ALICE.md' }.
@@ -120,7 +134,8 @@ export interface ChatRequest {
 // One event from /api/chat/stream.
 export type StreamEvent =
   | { type: 'delta'; text: string } // the next piece of ALICE's reply
-  | { type: 'done'; conversationId: number | null; reply: string; imageUrl: string | null; userMessageId?: number | null } // finished
+  | { type: 'done'; conversationId: number | null; reply: string; imageUrl: string | null; userMessageId?: number | null;
+      aliceMessageId?: number | null; ownModel?: boolean } // finished
   | { type: 'error'; message: string }
   // while Claude works on a task:
   | AgentEvent;
@@ -156,6 +171,8 @@ export interface StoredMessage {
   imageUrl: string | null;
   agentLog?: AgentEvent[] | null; // Claude's work events for this reply, if Claude was used
   attachments?: AttachmentView[];  // files you attached to this message
+  ownModel?: boolean;              // her own model wrote this reply
+  voice?: VoiceMark | null;        // your 👍 / ✏️ on this reply
 }
 
 // One fact on the Memory page.

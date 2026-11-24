@@ -28,6 +28,7 @@ public record OllamaReply(string Text, List<OllamaToolCall> ToolCalls, int Input
 public class OllamaChat(HttpClient http, OllamaSettings settings)
 {
     public bool Enabled => settings.Enabled;
+    public string Model => settings.Model;
     public bool SendIdentity => settings.SendIdentity;
 
     // The system prompt she was trained with (training/prepare_stage1.py, SYSTEM): word for word,

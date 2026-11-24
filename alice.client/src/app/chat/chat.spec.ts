@@ -2,11 +2,11 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
-import { Chat, formatElapsed } from './chat';
+import { Chat, formatElapsed, voiceTally } from './chat';
 import { ChatService, parseEvents } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons } from './copy-buttons';
-import { Approval, ChatRequest, ConversationInfo, StoredMessage, StreamEvent, UndoResult } from '../interfaces/interfaces';
+import { Approval, ChatRequest, ConversationInfo, StoredMessage, StreamEvent, UndoResult, VoiceMark } from '../interfaces/interfaces';
 import { undoDescription } from './agent-work';
 
 // A pretend ChatService: the test decides what the "server" sends back.
@@ -57,6 +57,18 @@ class FakeChatService {
   }
   getMessages() {
     return of(this.storedMessages);
+  }
+  voiceCounts = { approved: 0, rewritten: 0 };
+  voiceCountLoads = 0;
+  getVoiceCounts() {
+    this.voiceCountLoads++;
+    return of(this.voiceCounts);
+  }
+  voiceMarks: { id: number; mark: VoiceMark | null }[] = [];
+  voiceAnswer: Observable<void> = of(undefined);
+  markVoice(id: number, mark: VoiceMark | null) {
+    this.voiceMarks.push({ id, mark });
+    return this.voiceAnswer;
   }
 }
 
@@ -491,6 +503,86 @@ describe('Chat', () => {
     expect(chat.canAnswerAgain(0)).toBe(true);
   });
 
+  // ---- Her voice: 👍 / ✏️ ----
+
+  function ownModelReply(extra: Partial<StreamEvent & { type: 'done' }> = {}) {
+    const chat = create();
+    chat.draft.set('Hi!');
+    chat.send();
+    fake.streams[0].next({ type: 'done', conversationId: 7, reply: 'Hey! What can I do?', imageUrl: null,
+      userMessageId: 41, aliceMessageId: 42, ownModel: true, ...extra });
+    fake.streams[0].complete();
+    return chat;
+  }
+
+  it('👍 marks her own reply, and a second click removes the mark', () => {
+    const chat = ownModelReply();
+    chat.toggleApprove(1);
+    expect(fake.voiceMarks[0]).toEqual({ id: 42, mark: { kind: 'approved' } });
+    expect(chat.messages()[1].voice).toEqual({ kind: 'approved' });
+    chat.toggleApprove(1);
+    expect(fake.voiceMarks[1]).toEqual({ id: 42, mark: null });
+    expect(chat.messages()[1].voice).toBeUndefined();
+  });
+
+  it('the tally loads when the page opens and refreshes after each mark', () => {
+    fake.voiceCounts = { approved: 3, rewritten: 1 };
+    const chat = ownModelReply();
+    expect(chat.voiceTally()).toMatchObject({ total: 4, goal: 150, toGo: 146, ready: false });
+    fake.voiceCounts = { approved: 4, rewritten: 1 };
+    chat.toggleApprove(1);
+    expect(fake.voiceCountLoads).toBe(2);
+    expect(chat.voiceTally().total).toBe(5);
+  });
+
+  it("can't 👍 a reply another AI wrote, but can rewrite it", () => {
+    const chat = ownModelReply({ ownModel: false });
+    chat.toggleApprove(1);
+    expect(fake.voiceMarks).toEqual([]);
+    chat.startRewrite(1);
+    expect(chat.rewriteDraft()).toBe('Hey! What can I do?'); // starts from her words
+    chat.rewriteDraft.set('  Hey you. What are we up to?  ');
+    chat.saveRewrite();
+    expect(fake.voiceMarks[0]).toEqual({ id: 42, mark: { kind: 'rewritten', text: 'Hey you. What are we up to?' } });
+    expect(chat.rewriting()).toBeNull();
+    expect(chat.messages()[1].text).toBe('Hey! What can I do?'); // the chat keeps her original
+  });
+
+  it('reopening a rewrite starts from your rewrite', () => {
+    fake.storedMessages = [
+      { id: 1, role: 'user', text: 'Hi!', createdAt: '2026-11-23T10:00:00Z', imageUrl: null },
+      { id: 2, role: 'alice', text: 'Hello.', createdAt: '2026-11-23T10:00:05Z', imageUrl: null, ownModel: true,
+        voice: { kind: 'rewritten', text: 'Hey!' } },
+    ];
+    const chat = create();
+    chat.openChat(7);
+    chat.startRewrite(1);
+    expect(chat.rewriteDraft()).toBe('Hey!');
+  });
+
+  it("puts the mark back and says why when the server refuses", () => {
+    const chat = ownModelReply();
+    fake.voiceAnswer = throwError(() => ({ status: 400, error: 'Replies that used a tool can\'t be used.' }));
+    chat.toggleApprove(1);
+    expect(chat.messages()[1].voice).toBeUndefined();
+    expect(chat.voiceError()).toEqual({ index: 1, text: "Replies that used a tool can't be used." });
+  });
+
+  it('no 👍 / ✏️ in temporary chats, on replies that used tools, or while she is replying', () => {
+    const chat = ownModelReply();
+    expect(chat.canMarkVoice(1)).toBe(true);
+    chat.messages.update((list) => list.map((m, i) => (i === 1 ? { ...m, tools: [{ tool: 'save_memory', label: 'Saved a memory' }] } : m)));
+    expect(chat.canMarkVoice(1)).toBe(false);
+    chat.messages.update((list) => list.map((m, i) => (i === 1 ? { ...m, tools: undefined } : m)));
+    chat.temporary.set(true);
+    expect(chat.canMarkVoice(1)).toBe(false);
+    chat.temporary.set(false);
+    chat.draft.set('Another');
+    chat.send();                        // her next reply is on its way
+    expect(chat.canMarkVoice(3)).toBe(false);
+    expect(chat.canMarkVoice(1)).toBe(true); // earlier replies still can
+  });
+
   it('Regenerate asks the server to answer your message again', () => {
     const chat = answeredChat();
     chat.regenerate(1);
@@ -681,6 +773,15 @@ describe('Chat', () => {
     chat.send();
     expect(fake.requests.length).toBe(0);
     expect(chat.messages()).toEqual([]);
+  });
+});
+
+describe('voiceTally', () => {
+  it('counts toward 150, then every 150 more', () => {
+    expect(voiceTally({ approved: 0, rewritten: 0 })).toMatchObject({ total: 0, goal: 150, ready: false, percent: 0, rewrittenShare: 0 });
+    expect(voiceTally({ approved: 100, rewritten: 49 })).toMatchObject({ total: 149, goal: 150, toGo: 1, ready: false });
+    expect(voiceTally({ approved: 100, rewritten: 50 })).toMatchObject({ total: 150, goal: 300, toGo: 150, ready: true });
+    expect(voiceTally({ approved: 30, rewritten: 10 }).rewrittenShare).toBe(25);
   });
 });
 

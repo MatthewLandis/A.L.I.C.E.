@@ -69,7 +69,8 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
                 onDelta: text => Send(new { type = "delta", text }),
                 onEvent: Send,                       // Claude's progress lines and approval cards
                 cancel: HttpContext.RequestAborted); // page closed → stop (including Claude)
-            await Send(new { type = "done", result.ConversationId, result.Reply, result.ImageUrl, result.UserMessageId });
+            await Send(new { type = "done", result.ConversationId, result.Reply, result.ImageUrl, result.UserMessageId,
+                result.AliceMessageId, result.OwnModel });
         }
         catch (ConversationNotFoundException ex)
         {
