@@ -479,10 +479,67 @@ public class ChatPipeline(
         }
     }
 
+    // Forgetting and erasing can't be undone, so they wait for your click on an approval card in the chat
+    // (her own model has called forget_memory when nobody asked: "I'm going to delete the database").
+    // Returns a refusal for her to read, or null when it may go ahead.
+    private async Task<string?> ConfirmDestructive(string name, BinaryData arguments)
+    {
+        string? fact = null;
+        if (name == MemoryTools.ForgetName)
+        {
+            using JsonDocument args = JsonDocument.Parse(arguments);
+            if (!args.RootElement.TryGetProperty("id", out var id) || !id.TryGetInt32(out int factId)
+                || await db.Memories.FindAsync(factId) is not Memory memory)
+                return null;   // no such fact: the tool itself says so, and nothing is deleted
+            fact = memory.Fact;
+        }
+        if (DestructiveCard(name, arguments, fact) is not var (title, detail))
+            return null;
+        if (onEvent is null)
+            return "Forgetting or erasing needs the user's approval, which only works in the live chat. Nothing was changed.";
+
+        var (cardId, answer) = approvals.Ask(cancel);
+        await ShowAndRecord(JsonSerializer.SerializeToElement(new { type = "approval", id = cardId, title, detail }, WebJson));
+        bool approved = await answer;
+        await ShowAndRecord(JsonSerializer.SerializeToElement(new { type = "approval_done", id = cardId, approved }, WebJson));
+        return approved ? null : "The user declined. Nothing was forgotten or erased.";
+    }
+
+    // The approval card for a forget / erase call, or null if this tool doesn't need one.
+    // fact: the saved fact forget_memory would remove (looked up by its id).
+    public static (string Title, string Detail)? DestructiveCard(string name, BinaryData arguments, string? fact)
+    {
+        using JsonDocument json = JsonDocument.Parse(arguments);
+        JsonElement args = json.RootElement;
+        const string permanent = "This can't be undone.";
+        if (name == MemoryTools.ForgetName && fact is not null)
+        {
+            bool erase = args.TryGetProperty("erase", out var e) && e.ValueKind == JsonValueKind.True;
+            return erase
+                ? ("Let ALICE erase this memory everywhere?",
+                   $"\"{fact}\"\n\nIt's also erased from your past messages and summaries. {permanent}")
+                : ("Let ALICE forget this memory?", $"\"{fact}\"\n\n{permanent}");
+        }
+        if (name == HistoryTools.EraseName)
+        {
+            string what = args.TryGetProperty("information", out var i) ? i.GetString() ?? "" : "";
+            return ("Let ALICE erase this from your chat history?",
+                    $"\"{what}\"\n\nThe words that reveal it are replaced with [erased] in your past messages and summaries. {permanent}");
+        }
+        return null;
+    }
+
     // Runs one of OUR tools (the "function calling" ones in MemoryTools.cs and HistoryTools.cs).
     // Only these can run; anything else is refused, whatever the model asks for.
     // Web search and image generation never come here: OpenAI runs those itself.
-    private async Task<string> RunTool(string name, BinaryData arguments, bool normalChat) =>
+    private async Task<string> RunTool(string name, BinaryData arguments, bool normalChat)
+    {
+        if (normalChat && await ConfirmDestructive(name, arguments) is string refused)
+            return refused;
+        return await RunAllowedTool(name, arguments, normalChat);
+    }
+
+    private async Task<string> RunAllowedTool(string name, BinaryData arguments, bool normalChat) =>
         (name, normalChat) switch
         {
             // facts (Memories table)
