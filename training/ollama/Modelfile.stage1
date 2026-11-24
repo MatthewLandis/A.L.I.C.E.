@@ -4,7 +4,7 @@
 #
 # Create:  ollama create alice:stage1 -f ollama\Modelfile.stage1   (run from the training folder)
 # Chat:    ollama run alice:stage1
-# Her 4-bit GGUF: merge_stage1.py -> convert_hf_to_gguf.py (bf16) -> llama-quantize Q4_K_M (4.7 GB).
+# Her 4-bit GGUF: merge_model.py stage1 -> convert_hf_to_gguf.py (bf16) -> llama-quantize Q4_K_M (4.7 GB).
 FROM ../outputs/gguf/alice-stage1-q4_k_m.gguf
 
 # The same chat format she was trained on (Qwen3's), with one difference that matters: her turn starts
