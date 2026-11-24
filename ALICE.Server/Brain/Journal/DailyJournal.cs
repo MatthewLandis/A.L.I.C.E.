@@ -206,28 +206,34 @@ public class JournalJob(IServiceScopeFactory scopes, ILogger<JournalJob> logger)
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);   // let the server finish starting
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            try
+            await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);   // let the server finish starting
+            while (!stoppingToken.IsCancellationRequested)
             {
-                // A background job has no web request, so it makes its own "scope" to get a database connection.
-                using IServiceScope scope = scopes.CreateScope();
-                var journal = scope.ServiceProvider.GetRequiredService<DailyJournal>();
-                int written = await journal.CatchUp(DateTime.UtcNow, stoppingToken);
-                var reflection = scope.ServiceProvider.GetRequiredService<WeeklyReflection>();
-                bool reflected = await reflection.CatchUp(DateTime.UtcNow, stoppingToken) is not null;
-                if (written > 0 || reflected)
+                try
                 {
-                    var ai = scope.ServiceProvider.GetRequiredService<OpenAIService>();
-                    ai.LogUsage(ai.EstimateCost(0, 0));
+                    // A background job has no web request, so it makes its own "scope" to get a database connection.
+                    using IServiceScope scope = scopes.CreateScope();
+                    var journal = scope.ServiceProvider.GetRequiredService<DailyJournal>();
+                    int written = await journal.CatchUp(DateTime.UtcNow, stoppingToken);
+                    var reflection = scope.ServiceProvider.GetRequiredService<WeeklyReflection>();
+                    bool reflected = await reflection.CatchUp(DateTime.UtcNow, stoppingToken) is not null;
+                    if (written > 0 || reflected)
+                    {
+                        var ai = scope.ServiceProvider.GetRequiredService<OpenAIService>();
+                        ai.LogUsage(ai.EstimateCost(0, 0));
+                    }
                 }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Writing the journal or weekly reflection failed; will try again later.");
+                }
+                await Task.Delay(Every, stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Writing the journal or weekly reflection failed; will try again later.");
-            }
-            await Task.Delay(Every, stoppingToken);
         }
+        // The server is shutting down (or failed to start): stop quietly. Without this the cancelled wait
+        // escapes as a TaskCanceledException, and the debugger stops on it as "user-unhandled".
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 }

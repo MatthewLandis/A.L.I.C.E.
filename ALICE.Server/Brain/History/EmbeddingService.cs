@@ -46,21 +46,26 @@ public class EmbeddingBackfill(IServiceScopeFactory scopes, IEmbedder embedder, 
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);   // let the server finish starting
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            try
+            await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);   // let the server finish starting
+            while (!stoppingToken.IsCancellationRequested)
             {
-                int done = await FillMissing(stoppingToken);
-                if (done > 0)
-                    logger.LogInformation("Embedded {Count} message(s) for meaning search.", done);
+                try
+                {
+                    int done = await FillMissing(stoppingToken);
+                    if (done > 0)
+                        logger.LogInformation("Embedded {Count} message(s) for meaning search.", done);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Embedding backfill failed; will try again later.");
+                }
+                await Task.Delay(Every, stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Embedding backfill failed; will try again later.");
-            }
-            await Task.Delay(Every, stoppingToken);
         }
+        // The server is shutting down: stop quietly (see JournalJob).
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
     private async Task<int> FillMissing(CancellationToken stoppingToken)
