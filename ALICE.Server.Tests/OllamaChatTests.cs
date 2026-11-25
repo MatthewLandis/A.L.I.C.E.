@@ -13,21 +13,37 @@ public class OllamaChatTests
     [InlineData("<think>\n\n</thi", "")]   // still arriving: show nothing yet
     [InlineData("<thi", "")]
     [InlineData("<b>bold</b>", "<b>bold</b>")]   // other tags are just text
-    public void The_empty_think_block_is_never_shown(string text, string shown) =>
-        Assert.Equal(shown, OllamaChat.WithoutEmptyThink(text));
+    [InlineData("think\n\n</think>\n\nI'm asking.", "I'm asking.")]   // the block with its "<" missing
+    [InlineData("I<think> you're the one who built me.", "I think you're the one who built me.")]
+    [InlineData("What do you<think>?", "What do you think?")]
+    [InlineData("Fine.</think> Really.", "Fine. Really.")]
+    [InlineData("I<thi", "I")]   // maybe a marker still arriving: hold it back
+    [InlineData("think twice", "think twice")]   // the real word stays
+    public void Think_markers_are_never_shown(string text, string shown) =>
+        Assert.Equal(shown, OllamaChat.VisibleText(text));
 
-    [Fact]
-    public void Shown_text_only_grows_as_pieces_arrive()
+    [Theory]
+    [InlineData("a < b", "a < b")]
+    [InlineData("Ends with <", "Ends with <")]   // the finished reply holds nothing back
+    [InlineData("I<think> so.", "I think so.")]
+    public void The_finished_reply_keeps_everything_else(string text, string shown) =>
+        Assert.Equal(shown, OllamaChat.VisibleText(text, final: true));
+
+    [Theory]
+    [InlineData("<think>\n\n</think>\n\nHi there, how can I help?", "Hi there, how can I help?")]
+    [InlineData("I<think> you gave me a name. What do you<think>?", "I think you gave me a name. What do you think?")]
+    [InlineData("think\n\n</think>\n\nThink again.", "Think again.")]
+    public void Shown_text_only_grows_as_pieces_arrive(string full, string shown)
     {
-        string full = "<think>\n\n</think>\n\nHi there, how can I help?";
         string before = "";
         for (int i = 1; i <= full.Length; i++)
         {
-            string now = OllamaChat.WithoutEmptyThink(full[..i]);
+            string now = OllamaChat.VisibleText(full[..i]);
             Assert.StartsWith(before, now);   // never takes back what was already streamed
             before = now;
         }
-        Assert.Equal("Hi there, how can I help?", before);
+        Assert.Equal(shown, before);
+        Assert.Equal(shown, OllamaChat.VisibleText(full, final: true));
     }
 
     [Fact]

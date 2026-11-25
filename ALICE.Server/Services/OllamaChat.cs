@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using OpenAI.Responses;
 
@@ -7,8 +8,8 @@ namespace ALICE.Server.Services;
 // Settings for ALICE's own model (appsettings.json, "Ollama").
 // - Enabled: true = her chat replies come from her own model in Ollama instead of OpenAI.
 //   OpenAI still does the background work for now (summaries, journal, memory clean-up, embeddings).
-// - SendIdentity: false = she gets the short system prompt she was trained with, not core.md + self.md
-//   (an 8B model trained on short prompts gets confused by long ones; turn it on to try).
+// - SendIdentity: true = she gets core.md + self.md, as she was trained since stage 2 v4 (prepare_stage2.py frames
+//   every example this way). false = the short TrainedSystemPrompt that stage 1 and v1-v3 were trained with.
 // - ContextTokens: how much conversation Ollama keeps in view. Above ContextWindow.MaxContextTokens (24k)
 //   so old messages are folded into the summary before Ollama would silently cut them off.
 public class OllamaSettings
@@ -25,7 +26,7 @@ public record OllamaReply(string Text, List<OllamaToolCall> ToolCalls, int Input
 
 // Talks to ALICE's own model through Ollama's chat API (http://127.0.0.1:11434/api/chat).
 // Everything stays on this computer. Ollama adds no instructions of its own: her Modelfile has none.
-public class OllamaChat(HttpClient http, OllamaSettings settings)
+public partial class OllamaChat(HttpClient http, OllamaSettings settings)
 {
     public bool Enabled => settings.Enabled;
     public string Model => settings.Model;
@@ -124,7 +125,7 @@ public class OllamaChat(HttpClient http, OllamaSettings settings)
                 if (chunk["message"]?["content"]?.GetValue<string>() is { Length: > 0 } piece)
                 {
                     all += piece;
-                    string visible = WithoutEmptyThink(all);
+                    string visible = VisibleText(all);
                     if (visible.Length > shown)
                     {
                         if (onDelta is not null) await onDelta(visible[shown..]);
@@ -142,20 +143,49 @@ public class OllamaChat(HttpClient http, OllamaSettings settings)
                     outputTokens = chunk["eval_count"]?.GetValue<int>() ?? 0;
                 }
             }
-            return new OllamaReply(WithoutEmptyThink(all).TrimEnd(), calls, inputTokens, outputTokens);
+            return new OllamaReply(VisibleText(all, final: true).TrimEnd(), calls, inputTokens, outputTokens);
         }
     }
 
-    // She begins plain replies with an empty <think></think> (a habit from training). Ollama normally removes
-    // it; this makes sure, without ever taking back text already shown (the result only grows as text arrives).
-    public static string WithoutEmptyThink(string text)
+    // What you see of her text. Her model uses Qwen's <think> and </think> markers, and they leak into replies:
+    // - a <think>…</think> block before the reply (usually empty, a habit from training), or "think </think>"
+    //   when the "<" went missing: dropped;
+    // - <think> in place of the word "think" ("I<think> you're…", "what do you<think>?"): becomes " think";
+    // - a stray </think> anywhere else: dropped.
+    // While streaming (final = false), it never takes back text already shown: a marker that may still be
+    // arriving ("<thi") is held back until it's complete. The finished reply (final = true) holds nothing back.
+    public static string VisibleText(string text, bool final = false)
     {
         string t = text.TrimStart();
-        if (t.StartsWith("<think>"))
-        {
-            int end = t.IndexOf("</think>", StringComparison.Ordinal);
-            return end < 0 ? "" : t[(end + "</think>".Length)..].TrimStart();
-        }
-        return "<think>".StartsWith(t, StringComparison.Ordinal) ? "" : t;   // "" or "<thi": wait for more
+        // The empty block before the reply (also when the opening "<" went missing).
+        Match lead = LeadingThink().Match(t);
+        if (lead.Success)
+            t = t[lead.Length..];
+        else if (t.StartsWith("<think>", StringComparison.Ordinal) && !final)
+            return "";   // the block's still arriving
+        else if (!final && t.Length > 0 && "think</think>".StartsWith(Regex.Replace(t, @"\s+", ""), StringComparison.Ordinal))
+            return "";   // "think" alone could still become "think </think>": wait for the next word
+
+        t = t.Replace("</think>", "");
+        t = StrayThink().Replace(t, m => m.Groups[1].Length > 0 ? m.Groups[1].Value + " think" : "think");
+        return final ? t : WithoutPartialMarker(t);
     }
+
+    // "…<thi" or "…</th" at the end may be a marker still arriving: hold that part back.
+    private static string WithoutPartialMarker(string t)
+    {
+        foreach (string marker in (string[])["<think>", "</think>"])
+            for (int k = marker.Length - 1; k > 0; k--)
+                if (t.EndsWith(marker[..k], StringComparison.Ordinal))
+                    return t[..^k];
+        return t;
+    }
+
+    // A whole <think>…</think> block at the start (empty, or with thoughts we don't show), or "think </think>".
+    [GeneratedRegex(@"^(?:<think>[\s\S]*?|think\s*)</think>\s*")]
+    private static partial Regex LeadingThink();
+
+    // <think> used as a word; group 1 is the letter or digit right before it (then a space goes in between).
+    [GeneratedRegex(@"([\p{L}\p{N}]?)<think>")]
+    private static partial Regex StrayThink();
 }
