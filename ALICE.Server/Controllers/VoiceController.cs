@@ -3,16 +3,19 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ALICE.Server.Brain;
 using ALICE.Server.Data;
+using ALICE.Server.Services;
 
 namespace ALICE.Server.Controllers;
 
 public record VoiceMarkRequest(string Kind, string? Text = null);
 public record VoiceCounts(int Approved, int Rewritten);
+public record VoicePromptExample(string User, string Alice);
+public record VoicePrompt(string System, string ExamplesNote, List<VoicePromptExample> Examples);
 
 // Your 👍 / ✏️ on ALICE's replies, and the export stage 2 training reads (see Brain/Voice/VoiceTraining.cs).
 [ApiController]
 [Route("api/voice")]
-public class VoiceController(AliceDbContext db) : ControllerBase
+public class VoiceController(AliceDbContext db, Callosum callosum) : ControllerBase
 {
     // GET /api/voice → how many replies you've marked so far.
     [HttpGet]
@@ -56,6 +59,13 @@ public class VoiceController(AliceDbContext db) : ControllerBase
         }
         return NoContent();
     }
+
+    // GET /api/voice/prompt → what her own model is sent with Ollama:SendIdentity on: core.md + tool rules + self.md
+    // as the system prompt, and self.md's practice exchanges right after the reference data (ChatPipeline).
+    // prepare_stage2.py frames every training conversation with it, so she trains on exactly what she'll get.
+    [HttpGet("prompt")]
+    public VoicePrompt Prompt() => new(callosum.Text, ChatPipeline.VoiceExamplesNote,
+        callosum.VoiceExamples.Select(e => new VoicePromptExample(e.User, e.Alice)).ToList());
 
     // GET /api/voice/export → every marked reply as a training conversation, one JSON per line (stage2.jsonl).
     // Read by training/prepare_stage2.py.

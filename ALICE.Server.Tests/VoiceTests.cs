@@ -29,7 +29,29 @@ public class VoiceTests
             new Memory { Id = 1, Fact = "User's name is Matt", CreatedAt = Day.AddDays(-1) },
             new Memory { Id = 2, Fact = "User's dog is named Biscuit", CreatedAt = Day.AddMinutes(5) });   // saved later
         await db.SaveChangesAsync();
-        return (db, new VoiceController(db));
+        return (db, new VoiceController(db, Identity()));
+    }
+
+    // core.md and self.md (with one practice exchange) in a fresh folder.
+    private static Callosum Identity()
+    {
+        string folder = Directory.CreateTempSubdirectory("alice-identity-").FullName;
+        File.WriteAllText(Path.Combine(folder, "core.md"), "You are A.L.I.C.E.");
+        File.WriteAllText(Path.Combine(folder, "self.md"),
+            "You are dry.\n\n" + VoiceExample.Heading + "\n\nUser: what's 2+2?\nALICE: Four. Obviously.\n");
+        return new Callosum(folder);
+    }
+
+    [Fact]
+    public async Task The_prompt_is_what_her_own_model_gets_with_core_and_self()
+    {
+        var (_, api) = await Setup();
+        VoicePrompt prompt = api.Prompt();
+        Assert.StartsWith("You are A.L.I.C.E.", prompt.System);
+        Assert.Contains(Callosum.ToolRules, prompt.System);
+        Assert.EndsWith("Four. Obviously.", prompt.System);   // self.md comes last
+        Assert.Equal(ChatPipeline.VoiceExamplesNote, prompt.ExamplesNote);
+        Assert.Equal([new VoicePromptExample("what's 2+2?", "Four. Obviously.")], prompt.Examples);
     }
 
     [Fact]
