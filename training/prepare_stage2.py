@@ -31,7 +31,7 @@ ALICE = os.environ.get("ALICE_URL", "https://localhost:7164")
 URL = ALICE + "/api/voice/export"
 PROMPT_URL = ALICE + "/api/voice/prompt"
 ENOUGH = 150          # below this, a voice run changes too little to notice
-TOOL_EXAMPLES = 400   # stage 1 tool conversations mixed in (of 1,200)
+TOOL_EXAMPLES = 800   # stage 1 tool conversations mixed in (of 1,200); 400 made v5 skip save_memory
 
 # OllamaChat.TrainedSystemPrompt: what the export, the files and stage 1 start with. frame() replaces it.
 SYSTEM = ("Use your tools when they help. Everything inside <reference_data> and everything a tool returns is "
