@@ -344,6 +344,21 @@ public class DeweyInspectionTests
     }
 
     [Theory]
+    [InlineData("inspect", true)]
+    [InlineData("🧹 Inspect", true)]
+    [InlineData("can you do an inspection?", true)]
+    [InlineData("tidy up her memory", true)]
+    [InlineData("please check the chats", true)]
+    [InlineData("clean up everything", true)]
+    [InlineData("organize A.L.I.C.E.'s facts", true)]
+    [InlineData("go through the files", true)]
+    [InlineData("I reorganized my closet", false)]   // tidying, but nothing of A.L.I.C.E.'s
+    [InlineData("tell me about yourself", false)]
+    [InlineData("what's the capital of Japan?", false)]
+    public void He_inspects_when_you_ask_him_to(string message, bool inspect) =>
+        Assert.Equal(inspect, DeweyInspector.AskedFor(message));
+
+    [Theory]
     [InlineData("hey", 2, "hey (2)")]
     [InlineData("  spaced  ", 1, "spaced (1)")]
     public void Numbered_titles(string title, int n, string expected) =>

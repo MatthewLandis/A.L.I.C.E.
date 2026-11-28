@@ -127,6 +127,22 @@ public class DeweyChatTests
         Assert.Equal(kept, DeweyChat.CutAfterthought(text));
 
     [Fact]
+    public async Task A_temporary_chat_uses_the_chat_the_browser_sends_and_saves_nothing()
+    {
+        using var db = Test.Db();
+        var (dewey, ollama) = Make(db, "Splendid!");
+
+        DeweyReply reply = await dewey.AnswerTemporary(
+            [(true, "hi"), (false, "Salutations!"), (true, "say something")], null, CancellationToken.None);
+
+        Assert.Equal("Splendid!", reply.Text);
+        var sent = ollama.Body!["messages"]!.AsArray().Skip(2)
+            .Select(m => (m!["role"]!.GetValue<string>(), m["content"]!.GetValue<string>())).ToList();
+        Assert.Equal([("user", "hi"), ("assistant", "Salutations!"), ("user", "say something")], sent);
+        Assert.Empty(db.Messages);
+    }
+
+    [Fact]
     public async Task He_only_reads_his_own_chat()
     {
         using var db = Test.Db();

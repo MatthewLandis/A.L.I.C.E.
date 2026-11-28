@@ -70,7 +70,7 @@ public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logge
                 onEvent: Send,                       // Claude's progress lines and approval cards
                 cancel: HttpContext.RequestAborted); // page closed → stop (including Claude)
             await Send(new { type = "done", result.ConversationId, result.Reply, result.ImageUrl, result.UserMessageId,
-                result.AliceMessageId, result.OwnModel });
+                result.AliceMessageId, result.OwnModel, result.ClaudeSession });
         }
         catch (ConversationNotFoundException ex)
         {

@@ -105,6 +105,23 @@ public partial class DeweyInspector(AliceDbContext db, DeweyDiskCheck? disk = nu
             .ToList();
     }
 
+    // Did you ask D.E.W.E.Y. to inspect? Plain word matching (not his model, which might miss it or imagine it):
+    // "inspect" / "inspection" anywhere, or a tidying word together with something of A.L.I.C.E.'s to tidy,
+    // e.g. "tidy up her memory", "can you check the chats?", "clean up everything".
+    // "I reorganized my closet" doesn't count: no memory, chats, files or "everything" in it.
+    public static bool AskedFor(string message) =>
+        InspectWord().IsMatch(message) || (TidyWord().IsMatch(message) && TidyTarget().IsMatch(message));
+
+    [GeneratedRegex(@"\binspect(ion|ions)?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex InspectWord();
+
+    [GeneratedRegex(@"\b(tidy|clean|cleanup|declutter|organi[sz]e|sort|check|look over|go through)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex TidyWord();
+
+    [GeneratedRegex(@"\b(memory|memories|facts|chats?|conversations|files|disk|models|everything|alice'?s?|a\.l\.i\.c\.e\.?'?s?)\b|\bthe (place|system|drawers)\b",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex TidyTarget();
+
     // What a card is about, in words that stay the same between inspections (see Finding.Key).
     public static string KeyOf(Finding f) =>
         f.Key ?? f.Kind + ":" + string.Join("|", f.Items.Select(i => $"{i.Id}={i.Text}"));

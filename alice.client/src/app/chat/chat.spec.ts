@@ -2,7 +2,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
-import { Chat, formatElapsed, voiceTally } from './chat';
+import { Chat, formatElapsed } from './chat';
 import { ChatService, parseEvents } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons } from './copy-buttons';
@@ -77,12 +77,6 @@ class FakeChatService {
   getMessages() {
     return of(this.storedMessages);
   }
-  voiceCounts = { approved: 0, rewritten: 0 };
-  voiceCountLoads = 0;
-  getVoiceCounts() {
-    this.voiceCountLoads++;
-    return of(this.voiceCounts);
-  }
   voiceMarks: { id: number; mark: VoiceMark | null }[] = [];
   voiceAnswer: Observable<void> = of(undefined);
   markVoice(id: number, mark: VoiceMark | null) {
@@ -148,7 +142,7 @@ describe('Chat', () => {
     expect(chat.canMarkVoice(1)).toBe(false); // no 👍 / ✏️: his replies never train her voice
   });
 
-  it('DEWEY: switching back to ALICE empties the screen; temporary chats are hers', () => {
+  it('DEWEY: switching back to ALICE empties the screen', () => {
     const chat = create();
     chat.setAgent('dewey');
     chat.draft.set('Hi');
@@ -160,9 +154,48 @@ describe('Chat', () => {
     expect(chat.messages().length).toBe(0);
     expect(chat.conversationId()).toBeNull();
 
+  });
+
+  it('Temporary chats work with all three, and stay on when you switch who you talk to', () => {
+    const chat = create();
     chat.setAgent('dewey');
     chat.setTemporary(true);
-    expect(chat.agent()).toBe('alice');
+    expect(chat.agent()).toBe('dewey');
+    chat.draft.set('Hi');
+    chat.send();
+    expect(fake.requests[0]).toMatchObject({ temporary: true, agent: 'dewey', conversationId: null });
+
+    fake.streams[0].next({ type: 'done', conversationId: null, reply: 'Salutations!', imageUrl: null });
+    fake.streams[0].complete();
+    chat.draft.set('say something');
+    chat.send(); // the chat so far goes with it (the server keeps nothing)
+    expect(fake.requests[1].history).toEqual([{ role: 'user', text: 'Hi' }, { role: 'dewey', text: 'Salutations!' }]);
+    fake.streams[1].complete();
+
+    chat.setAgent('claude');
+    expect(chat.temporary()).toBe(true);
+    expect(chat.messages().length).toBe(0);
+  });
+
+  it('Temporary chats with Claude: the browser keeps Claude\'s session and sends it back', () => {
+    const chat = create();
+    chat.setAgent('claude');
+    chat.setTemporary(true);
+    chat.draft.set('Add a Clear button');
+    chat.send();
+    expect(fake.requests[0].claudeSession).toBeUndefined(); // a fresh session
+    fake.streams[0].next({ type: 'done', conversationId: null, reply: 'Added it.', imageUrl: null, claudeSession: 's-1' });
+    fake.streams[0].complete();
+
+    chat.draft.set('make it red');
+    chat.send();
+    expect(fake.requests[1]).toMatchObject({ temporary: true, agent: 'claude', claudeSession: 's-1' });
+
+    fake.streams[1].complete();
+    chat.setTemporary(true); // a new temporary chat: a new session
+    chat.draft.set('something else');
+    chat.send();
+    expect(fake.requests[2].claudeSession).toBeUndefined();
   });
 
   it('DEWEY: a reopened chat of his is with him', () => {
@@ -179,15 +212,12 @@ describe('Chat', () => {
     expect(chat.messages()[1]).toMatchObject({ role: 'dewey', text: '' }); // he answers again, not ALICE
   });
 
-  it('D.E.W.E.Y.: 🧹 Inspect asks for an inspection and shows his cards', () => {
+  it('D.E.W.E.Y.: you ask him to inspect in the chat, and his cards show in his reply', () => {
     const chat = create();
-    chat.inspect(); // not in a D.E.W.E.Y. chat: nothing happens
-    expect(fake.requests.length).toBe(0);
-
     chat.setAgent('dewey');
-    chat.inspect();
-    expect(fake.requests[0]).toMatchObject({ message: '🧹 Inspect', agent: 'dewey', inspect: true, conversationId: null });
-    expect(chat.messages()[0]).toMatchObject({ role: 'user', text: '🧹 Inspect' });
+    chat.draft.set('inspect'); chat.send(); // the server sees "inspect" and runs his inspection
+    expect(fake.requests[0]).toMatchObject({ message: 'inspect', agent: 'dewey', conversationId: null });
+    expect(chat.messages()[0]).toMatchObject({ role: 'user', text: 'inspect' });
 
     fake.streams[0].next({ type: 'finding', ...FINDING });
     fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'CLUTTER!', imageUrl: null, aliceMessageId: 21 });
@@ -198,7 +228,7 @@ describe('Chat', () => {
   it('D.E.W.E.Y.: approving a merge sends your edited text and shows the result', () => {
     const chat = create();
     chat.setAgent('dewey');
-    chat.inspect();
+    chat.draft.set('inspect'); chat.send();
     fake.streams[0].next({ type: 'finding', ...FINDING });
     fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'CLUTTER!', imageUrl: null, aliceMessageId: 21 });
     fake.streams[0].complete();
@@ -214,7 +244,7 @@ describe('Chat', () => {
   it('D.E.W.E.Y.: a card that fails says why and can be tried again', () => {
     const chat = create();
     chat.setAgent('dewey');
-    chat.inspect();
+    chat.draft.set('inspect'); chat.send();
     fake.streams[0].next({ type: 'finding', ...FINDING });
     fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'CLUTTER!', imageUrl: null, aliceMessageId: 21 });
     fake.streams[0].complete();
@@ -239,7 +269,7 @@ describe('Chat', () => {
   it('D.E.W.E.Y.: conflict and out-of-date cards send which button you chose', () => {
     const chat = create();
     chat.setAgent('dewey');
-    chat.inspect();
+    chat.draft.set('inspect'); chat.send();
     fake.streams[0].next({ type: 'finding', ...FINDING, id: 'f1', action: 'resolve_conflict', kind: 'conflicting_facts' });
     fake.streams[0].next({ type: 'finding', ...FINDING, id: 'f2', action: 'review_fact', kind: 'stale_facts' });
     fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'CLUTTER!', imageUrl: null, aliceMessageId: 21 });
@@ -268,7 +298,7 @@ describe('Chat', () => {
     expect(chat.deweyWaiting()).toBe(3);
 
     chat.setAgent('dewey');
-    chat.inspect();
+    chat.draft.set('inspect'); chat.send();
     fake.streams[0].next({ type: 'finding', ...FINDING });
     fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'CLUTTER!', imageUrl: null, aliceMessageId: 21 });
     fake.streams[0].complete();
@@ -277,25 +307,24 @@ describe('Chat', () => {
     expect(chat.deweyWaiting()).toBe(2);
   });
 
-  it('D.E.W.E.Y.: ↻ on an inspection inspects again', () => {
+  it("D.E.W.E.Y.: ↻ on an inspection sends the same words again (so the server inspects again)", () => {
     localStorage.setItem('alice.conversationId', '9');
     fake.storedMessages = [
-      { id: 20, role: 'user', text: '🧹 Inspect', createdAt: '2026-11-16T10:00:00Z', imageUrl: null },
+      { id: 20, role: 'user', text: 'inspect', createdAt: '2026-11-16T10:00:00Z', imageUrl: null },
       { id: 21, role: 'dewey', text: 'CLUTTER!', createdAt: '2026-11-16T10:00:05Z', imageUrl: null },
     ];
     const chat = create();
     chat.regenerate(1);
-    expect(fake.requests[0]).toMatchObject({ answerAgainFrom: 20, inspect: true });
+    expect(fake.requests[0]).toMatchObject({ answerAgainFrom: 20, message: 'inspect', agent: 'dewey' });
   });
 
-  it('Claude: a direct chat sends your message to Claude, with Plan first when it is on', () => {
+  it('Claude: a direct chat sends your message to Claude', () => {
     const chat = create();
     chat.setAgent('claude');
-    chat.planFirst.set(true);
     chat.draft.set('Add a Clear button');
     chat.send();
 
-    expect(fake.requests[0]).toMatchObject({ conversationId: null, agent: 'claude', planFirst: true });
+    expect(fake.requests[0]).toMatchObject({ conversationId: null, agent: 'claude' });
     expect(chat.messages()[1].role).toBe('claude');
     // Claude's work shows in the reply, as when ALICE asks it.
     fake.streams[0].next({ type: 'approval', id: 'a1', title: 'Edit chat.html', detail: '+ <button>' });
@@ -306,13 +335,6 @@ describe('Chat', () => {
     expect(chat.canMarkVoice(1)).toBe(false); // Claude's replies never train her voice
   });
 
-  it('Claude: Plan first is only sent in chats with Claude', () => {
-    const chat = create();
-    chat.planFirst.set(true);
-    chat.draft.set('Hi');
-    chat.send();
-    expect(fake.requests[0].planFirst).toBeUndefined();
-  });
 
   it('Claude: a reopened chat of Claude\'s is with Claude', () => {
     localStorage.setItem('alice.conversationId', '15');
@@ -734,16 +756,6 @@ describe('Chat', () => {
     expect(chat.messages()[1].voice).toBeUndefined();
   });
 
-  it('the tally loads when the page opens and refreshes after each mark', () => {
-    fake.voiceCounts = { approved: 3, rewritten: 1 };
-    const chat = ownModelReply();
-    expect(chat.voiceTally()).toMatchObject({ total: 4, goal: 150, toGo: 146, ready: false });
-    fake.voiceCounts = { approved: 4, rewritten: 1 };
-    chat.toggleApprove(1);
-    expect(fake.voiceCountLoads).toBe(2);
-    expect(chat.voiceTally().total).toBe(5);
-  });
-
   it("can't 👍 a reply another AI wrote, but can rewrite it", () => {
     const chat = ownModelReply({ ownModel: false });
     chat.toggleApprove(1);
@@ -985,14 +997,6 @@ describe('Chat', () => {
   });
 });
 
-describe('voiceTally', () => {
-  it('counts toward 150, then every 150 more', () => {
-    expect(voiceTally({ approved: 0, rewritten: 0 })).toMatchObject({ total: 0, goal: 150, ready: false, percent: 0, rewrittenShare: 0 });
-    expect(voiceTally({ approved: 100, rewritten: 49 })).toMatchObject({ total: 149, goal: 150, toGo: 1, ready: false });
-    expect(voiceTally({ approved: 100, rewritten: 50 })).toMatchObject({ total: 150, goal: 300, toGo: 150, ready: true });
-    expect(voiceTally({ approved: 30, rewritten: 10 }).rewrittenShare).toBe(25);
-  });
-});
 
 describe('parseEvents', () => {
   it('reads complete events and keeps the unfinished rest', () => {

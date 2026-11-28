@@ -11,13 +11,10 @@ import { Sidebar } from './sidebar';
 import { ImageViewer, ViewedImage } from './image-viewer';
 import { applyAgentEvent, groupWork, isAgentEvent, toolSummary, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
-import { Agent, Approval, ChatMessage, ChatRequest, Finding, ConversationInfo, PendingAttachment, SecondOpinionMode, StreamEvent, UndoState, VoiceCounts, VoiceMark } from '../interfaces/interfaces';
+import { Agent, Approval, ChatMessage, ChatRequest, Finding, ConversationInfo, PendingAttachment, StreamEvent, UndoState, VoiceMark } from '../interfaces/interfaces';
 
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
 const SAVED_CHAT_KEY = 'alice.conversationId';
-const SECOND_OPINION_KEY = 'alice.secondOpinion';
-// Your message when you press 🧹 Inspect in a D.E.W.E.Y. chat.
-export const INSPECT_TEXT = '🧹 Inspect';
 
 @Component({
   selector: 'app-chat',
@@ -37,8 +34,6 @@ export class Chat {
   readonly conversations = signal<ConversationInfo[]>([]); // past chats, newest first
   readonly temporary = signal(false); // true = nothing is saved, memory can't change
   readonly agent = signal<Agent>('alice'); // who this chat is with (the ALICE | DEWEY | Claude buttons)
-  readonly planFirst = signal(false);      // chats with Claude: ask for a plan before any change
-  readonly secondOpinion = signal<SecondOpinionMode>(readSecondOpinion()); // Claude's second opinion (remembered)
   readonly pending = signal<PendingAttachment[]>([]); // files added but not sent yet
   readonly attachError = signal('');                  // e.g. "too big"
   readonly acceptedFiles = ACCEPTED_FILES;            // for the file picker
@@ -66,7 +61,6 @@ export class Chat {
   constructor() {
     inject(DestroyRef).onDestroy(() => clearInterval(this.ticker)); // stop the timer if the page goes away
     this.loadConversations();
-    this.loadVoiceCounts();
     this.loadDeweyWaiting();
     // Search: switchMap drops an older search's answer if you've typed more since.
     this.searches
@@ -108,21 +102,16 @@ export class Chat {
       conversationId: temporary ? null : this.conversationId(),
       message: text, requestId, temporary, history,
       attachments: attachments.length > 0 ? attachments : undefined,
-      secondOpinion: this.secondOpinion(),
       agent: this.agent(),
-      planFirst: this.agent() === 'claude' ? this.planFirst() : undefined,
+      claudeSession: this.temporaryClaudeSession(),
     }, isNewChat);
   }
 
-  // 🧹 Inspect (D.E.W.E.Y.'s chats): your message is "🧹 Inspect", and he answers with his inspection's cards.
-  inspect() {
-    if (this.sending() || this.agent() !== 'dewey') return;
-    const isNewChat = this.conversationId() === null;
-    this.addMessage('user', INSPECT_TEXT);
-    this.streamReply({
-      conversationId: this.conversationId(), message: INSPECT_TEXT, requestId: crypto.randomUUID(),
-      temporary: false, agent: 'dewey', inspect: true,
-    }, isNewChat);
+  // Temporary chats with Claude: nothing is saved on the server, so the browser keeps Claude's session and
+  // sends it back with the next message (Claude then remembers the conversation). Cleared with each new chat.
+  private readonly claudeSession = signal<string | null>(null);
+  private temporaryClaudeSession(): string | undefined {
+    return this.temporary() && this.agent() === 'claude' ? this.claudeSession() ?? undefined : undefined;
   }
 
   // Approve or Skip one of his cards. Skip also means "not a problem, don't show this again".
@@ -291,6 +280,7 @@ export class Chat {
       });
       // Your message's saved id (needed to edit it later); it's right before ALICE's reply.
       if (event.userMessageId != null) this.updateMessage(index - 1, { id: event.userMessageId });
+      if (event.claudeSession) this.claudeSession.set(event.claudeSession); // temporary chats with Claude
       if (event.conversationId !== null) {
         this.conversationId.set(event.conversationId);
         saveChat(event.conversationId);
@@ -408,8 +398,8 @@ export class Chat {
       history,
       attachments: files.length ? files : undefined,
       answerAgainFrom: temporary ? undefined : msg.id,
-      secondOpinion: this.secondOpinion(),
-      inspect: this.agent() === 'dewey' && text === INSPECT_TEXT ? true : undefined, // ↻ on an inspection inspects again
+      agent: this.agent(),
+      claudeSession: this.temporaryClaudeSession(),
     }, false);
     return true;
   }
@@ -428,18 +418,6 @@ export class Chat {
   }
 
   // ---- Her voice (stage 2 training): 👍 "sounds like her" or ✏️ how she should have said it ----
-
-  // The tally in the top bar: how many replies you've marked, toward the next training round.
-  readonly voiceCounts = signal<VoiceCounts>({ approved: 0, rewritten: 0 });
-  readonly tallyOpen = signal(false);
-  readonly voiceTally = computed(() => voiceTally(this.voiceCounts()));
-
-  loadVoiceCounts() {
-    this.chat.getVoiceCounts().subscribe({
-      next: (counts) => this.voiceCounts.set(counts),
-      error: (err) => console.log(err), // the tally just stays as it was
-    });
-  }
 
   readonly rewriting = signal<number | null>(null); // which of her replies has the rewrite box open
   readonly rewriteDraft = signal('');
@@ -494,7 +472,6 @@ export class Chat {
     this.voiceError.set(null);
     this.chat.markVoice(msg.id, mark).subscribe({
       next: () => {
-        this.loadVoiceCounts(); // the tally follows what the server really has
         done?.();
       },
       error: (err) => {
@@ -630,35 +607,25 @@ export class Chat {
   newChat() {
     this.conversationId.set(null);
     this.messages.set([]);
+    this.claudeSession.set(null);
     saveChat(null);
   }
 
-  // Switching temporary on or off always starts a fresh chat, so the two never mix.
+  // Switching temporary on or off always starts a fresh chat, so the two never mix. Works with all three.
   setTemporary(on: boolean) {
     this.newChat();
     this.temporary.set(on);
-    if (on) this.agent.set('alice'); // temporary chats are with ALICE only
   }
 
   // ALICE | DEWEY | Claude: choosing who to talk to starts a fresh chat with them (a chat is always with one of them).
+  // A temporary chat stays temporary: you're switching who you talk to, not whether it's saved.
   setAgent(agent: Agent) {
     if (this.sending() || (agent === this.agent() && this.messages().length === 0)) return;
     this.newChat();
-    this.temporary.set(false);
     this.agent.set(agent);
   }
 
   readonly agentName = agentName;
-
-  // Claude's second opinion: Off / Auto / Always (kept for next time).
-  setSecondOpinion(mode: SecondOpinionMode) {
-    this.secondOpinion.set(mode);
-    try {
-      localStorage.setItem(SECOND_OPINION_KEY, mode);
-    } catch {
-      // storage not available: the choice lasts until the page is reloaded
-    }
-  }
 
   private loadConversations() {
     this.chat.getConversations(this.searchText).subscribe({
@@ -713,15 +680,6 @@ function readSavedChat(): number | null {
   }
 }
 
-// Off unless you chose Auto or Always before.
-function readSecondOpinion(): SecondOpinionMode {
-  try {
-    const value = localStorage.getItem(SECOND_OPINION_KEY);
-    return value === 'auto' || value === 'always' ? value : 'off';
-  } catch {
-    return 'off';
-  }
-}
 
 function saveChat(id: number | null) {
   try {
@@ -730,23 +688,6 @@ function saveChat(id: number | null) {
   } catch {
     // storage not available: the app still works, it just won't reopen the chat after a reload
   }
-}
-
-// Her voice tally: about 150 marked replies make a noticeable first round of training, and every
-// 150 more is worth another round (each round trains on all of them).
-export const VOICE_ROUND = 150;
-
-export function voiceTally({ approved, rewritten }: VoiceCounts) {
-  const total = approved + rewritten;
-  const goal = VOICE_ROUND * (Math.floor(total / VOICE_ROUND) + 1); // the next milestone: 150, 300, 450…
-  return {
-    total,
-    goal,
-    toGo: goal - total,
-    ready: total >= VOICE_ROUND,              // enough for (another) training round
-    percent: Math.round((total / goal) * 100),
-    rewrittenShare: total === 0 ? 0 : Math.round((rewritten / total) * 100), // falls as she gets closer
-  };
 }
 
 // Wide enough to show the chat list next to the chat (tablets and computers).

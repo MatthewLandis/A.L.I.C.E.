@@ -56,21 +56,12 @@ export interface VoiceMark {
   text?: string | null; // your rewrite (only for 'rewritten')
 }
 
-// From /api/voice: how many of her replies you've marked so far.
-export interface VoiceCounts {
-  approved: number;
-  rewritten: number;
-}
-
 // One tool ALICE used, e.g. { tool: 'read_file', label: 'Read file', detail: 'ALICE.Server/Identity/ALICE.md' }.
 export interface ToolUse {
   tool: string;
   label: string;
   detail?: string | null;
 }
-
-// Claude's second opinion: off (default), auto (ALICE asks Claude when it matters), or always.
-export type SecondOpinionMode = 'off' | 'auto' | 'always';
 
 // One thing Claude flagged in ALICE's answer.
 export interface SecondOpinionPoint {
@@ -157,18 +148,16 @@ export interface ChatRequest {
   temporary: boolean;  // true = nothing is saved and memory can't change
   history?: { role: ChatMessage['role']; text: string }[]; // only for temporary chats
   agent?: Agent; // who a NEW chat is with (the server ignores it for existing chats)
-  planFirst?: boolean; // chats with Claude: Claude shows a plan to approve before changing anything
-  inspect?: boolean;   // chats with D.E.W.E.Y.: run his inspection (🧹 Inspect)
+  claudeSession?: string; // TEMPORARY chats with Claude: the session to continue (the browser keeps it)
   attachments?: { name: string; contentType: string; base64: string }[];
   answerAgainFrom?: number; // Edit / Regenerate: answer this saved message again (everything after it is removed)
-  secondOpinion?: SecondOpinionMode; // Claude's second opinion (the server treats a missing value as 'off')
 }
 
 // One event from /api/chat/stream.
 export type StreamEvent =
   | { type: 'delta'; text: string } // the next piece of ALICE's reply
   | { type: 'done'; conversationId: number | null; reply: string; imageUrl: string | null; userMessageId?: number | null;
-      aliceMessageId?: number | null; ownModel?: boolean } // finished
+      aliceMessageId?: number | null; ownModel?: boolean; claudeSession?: string | null } // finished (claudeSession: temporary chats with Claude)
   | { type: 'error'; message: string }
   // while Claude works on a task:
   | AgentEvent;

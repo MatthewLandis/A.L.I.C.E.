@@ -73,11 +73,26 @@ header p {
   text-overflow: ellipsis;
 }
 
+/* Left: ☰, name and subtitle. It and nav share the leftover space equally (flex: 1 1 0), so Temporary chat
+   sits in the middle of the bar. When space runs out, the subtitle shrinks first (… at its end). */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.temporary-toggle {
+  flex: none;
+}
+
 nav {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  margin-left: auto;
+  flex: 1 1 0;
 }
 
 nav button,
@@ -370,75 +385,6 @@ article:hover .message-actions button,
   font-size: 0.75rem;
 }
 
-/* Her voice tally in the top bar, with a panel that opens under it. */
-.voice-tally {
-  position: relative;
-}
-
-.voice-tally > button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 0.875rem;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.voice-tally > button:hover {
-  background: var(--surface-strong);
-}
-
-.voice-tally progress {
-  width: 48px;
-  height: 6px;
-  accent-color: var(--accent);
-}
-
-.tally-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 20;
-  width: min(280px, calc(100vw - 32px));
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.15);
-  font-size: 0.875rem;
-  white-space: normal;
-}
-
-.tally-panel p,
-.tally-panel ul {
-  margin: 0 0 8px;
-}
-
-.tally-panel ul {
-  padding-left: 0;
-  list-style: none;
-}
-
-.tally-panel p:last-child {
-  margin-bottom: 0;
-}
-
-.tally-ready {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.tally-hint {
-  color: var(--text-faded);
-  font-size: 0.8rem;
-}
-
 /* ✏️ Rewrite box under her reply: same look as editing your message, but on her side. */
 .rewrite-box {
   align-items: stretch;
@@ -471,26 +417,6 @@ img {
   max-width: 400px;
   width: 100%;
   border-radius: 12px;
-}
-
-/* Claude's second opinion: Off / Auto / Always. */
-.opinion-mode {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  font-size: 0.875rem;
-  white-space: nowrap;
-}
-
-.opinion-mode select {
-  padding: 2px 4px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
 }
 
 /* ---- Tool trace at the top of a reply ---- */
@@ -942,6 +868,10 @@ form button.attach:hover {
     gap: 4px;
   }
 
+  .brand {
+    gap: 4px;
+  }
+
   header p {
     display: none;
   }
@@ -982,7 +912,10 @@ form button.attach:hover {
 }
 
 /* ALICE | DEWEY: the chosen one stands out (minimal, restyle as you like). */
-.agent-picker button[aria-pressed="true"] { font-weight: bold; text-decoration: underline; }
+/* The three side by side. The chosen one gets a background and an underline, not bold text:
+   bold is wider, and would nudge everything next to it whenever you switch. */
+.agent-picker { display: flex; align-items: center; gap: 2px; }
+.agent-picker button[aria-pressed="true"] { background: var(--surface); text-decoration: underline; text-underline-offset: 4px; }
 .reply .speaker { display: block; font-weight: bold; }
 
 /* D.E.W.E.Y.'s inspection cards (minimal, restyle as you like). */

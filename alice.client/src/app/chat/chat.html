@@ -8,12 +8,20 @@
 <div class="backdrop" (click)="sidebarOpen.set(false)"></div>
 }
 <section>
-  <!-- Slim top bar: name on the left, controls on the right. -->
+  <!-- Slim top bar: name on the left, Temporary chat in the middle, controls on the right.
+       brand and nav share the space equally, so the middle stays in the middle. -->
   <header>
-    <button type="button" class="menu" (click)="sidebarOpen.set(!sidebarOpen())"
-            [attr.aria-expanded]="sidebarOpen()" aria-label="Show or hide the chat list" title="Chats">☰</button>
-    <h1>A.L.I.C.E.</h1>
-    <p>Autonomous Layered Intelligence Coordination Engine</p>
+    <div class="brand">
+      <button type="button" class="menu" (click)="sidebarOpen.set(!sidebarOpen())"
+              [attr.aria-expanded]="sidebarOpen()" aria-label="Show or hide the chat list" title="Chats">☰</button>
+      <h1>A.L.I.C.E.</h1>
+      <p>Autonomous Layered Intelligence Coordination Engine</p>
+    </div>
+    <!-- Temporary chat: nothing is saved. Works with all three; switching who you talk to keeps it on. -->
+    <label class="toggle temporary-toggle">
+      <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
+      Temporary chat
+    </label>
     <nav>
       <!-- Who you're talking to. Picking the other one starts a new chat with them. -->
       <div class="agent-picker" role="group" aria-label="Talk to">
@@ -23,60 +31,7 @@
                 [title]="deweyWaiting() ? deweyWaiting() + ' card(s) waiting in his Daily inspection chat' : ''">D.E.W.E.Y.@if (deweyWaiting()) { <span class="waiting">{{ deweyWaiting() }}</span>}</button>
         <button type="button" [attr.aria-pressed]="agent() === 'claude'" [disabled]="sending()" (click)="setAgent('claude')">Claude</button>
       </div>
-      <!-- Chats with Claude: Plan first = Claude shows a plan to approve before it changes anything. -->
-      @if (agent() === 'claude') {
-      <label class="toggle">
-        <input type="checkbox" [checked]="planFirst()" (change)="planFirst.set($any($event.target).checked)" />
-        Plan first
-      </label>
-      }
-      <!-- Chats with D.E.W.E.Y.: he inspects A.L.I.C.E.'s memory and the chats, and shows what he found as cards. -->
-      @if (agent() === 'dewey') {
-      <button type="button" class="inspect" [disabled]="sending()" (click)="inspect()"
-              title="D.E.W.E.Y. looks for duplicate facts and messy chats. Nothing changes until you approve a card.">🧹 Inspect</button>
-      }
-      <!-- Temporary chats and Claude's second opinion are A.L.I.C.E.'s features: only her chats show them. -->
-      @if (agent() === 'alice') {
-      <label class="toggle">
-        <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
-        Temporary chat
-      </label>
-      <!-- Claude's second opinion: Off (default), Auto (A.L.I.C.E. asks Claude when it matters), Always. -->
-      <label class="opinion-mode" title="Claude's second opinion on A.L.I.C.E.'s answers (not coding)">
-        Claude
-        <select [value]="secondOpinion()" (change)="setSecondOpinion($any($event.target).value)"
-                aria-label="Claude's second opinion">
-          <option value="off">Off</option>
-          <option value="auto">Auto</option>
-          <option value="always">Always</option>
-        </select>
-      </label>
-      }
-      <!-- Her voice tally: replies you've 👍'd / ✏️'d, toward the next training round. Click for details. -->
-      <div class="voice-tally">
-        <button type="button" (click)="tallyOpen.set(!tallyOpen())" [attr.aria-expanded]="tallyOpen()"
-                title="Replies you've marked for her voice training">
-          Voice {{ voiceTally().total }}/{{ voiceTally().goal }}
-          <progress [value]="voiceTally().total" [max]="voiceTally().goal" aria-hidden="true"></progress>
-        </button>
-        @if (tallyOpen()) {
-        <div class="tally-panel" role="dialog" aria-label="Voice training tally">
-          <p class="tally-total"><strong>{{ voiceTally().total }}</strong> replies marked</p>
-          <ul>
-            <li>👍 Sounds like her: <strong>{{ voiceCounts().approved }}</strong></li>
-            <li>✏️ Rewritten: <strong>{{ voiceCounts().rewritten }}</strong></li>
-          </ul>
-          @if (voiceTally().ready) {
-          <p class="tally-ready">Enough to train her voice. Next milestone: {{ voiceTally().goal }} ({{ voiceTally().toGo }} to go).</p>
-          } @else {
-          <p>{{ voiceTally().toGo }} more until her first voice training ({{ voiceTally().percent }}%).</p>
-          }
-          @if (voiceTally().total > 0) {
-          <p class="tally-hint">You rewrote {{ voiceTally().rewrittenShare }}% of them. That number falls as she starts sounding like herself.</p>
-          }
-        </div>
-        }
-      </div>
+      <!-- The same controls for every agent, so the bar doesn't change when you switch. -->
       <a routerLink="/memory">Memory</a>
       <a routerLink="/journal">Journal</a>
     </nav>
@@ -105,7 +60,13 @@
       </div>
       }
       @if (temporary()) {
-      <p class="notice">Temporary chat: nothing here is saved, and A.L.I.C.E.'s memory won't change.</p>
+      <p class="notice">
+        @switch (agent()) {
+        @case ('dewey') { Temporary chat: nothing here is saved. (He can't inspect here: his cards need a saved chat.) }
+        @case ('claude') { Temporary chat: this chat isn't saved, but Claude's changes to files are real. }
+        @default { Temporary chat: nothing here is saved, and A.L.I.C.E.'s memory won't change. }
+        }
+      </p>
       }
       @for (msg of messages(); track $index) {
       @if (msg.role !== 'user') {

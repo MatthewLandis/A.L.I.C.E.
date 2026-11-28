@@ -21,10 +21,10 @@ public record ChatRequest(
     List<HistoryItem>? History = null,
     List<AttachmentUpload>? Attachments = null,
     int? AnswerAgainFrom = null,    // Edit / Regenerate: answer this saved message of yours again (Message = its text)
-    string? SecondOpinion = null,   // Claude's second opinion: "off" (default), "auto" (ALICE decides) or "always"
+    string? SecondOpinion = null,   // Claude's second opinion: "off" (default), "auto" or "always". The page no longer
+                                    // sends it (its picker is removed for now), so A.L.I.C.E. never consults Claude.
     string? Agent = null,           // who a NEW chat is with: "alice" (default), "dewey" or "claude"; ignored for existing chats
-    bool PlanFirst = false,         // chats with Claude: show a plan to approve before changing anything
-    bool Inspect = false);          // chats with D.E.W.E.Y.: run his inspection (the 🧹 Inspect button)
+    string? ClaudeSession = null);  // TEMPORARY chats with Claude: the session to continue (the browser keeps it)
 
 // Thrown when an attachment isn't allowed (wrong type, too big, too many); the message says why.
 public class AttachmentRejectedException(string reason) : Exception(reason);
@@ -35,8 +35,9 @@ public record HistoryItem(string Role, string Text);
 // ImageUrl is null unless ALICE created an image ("/api/images/4", or a data: URL in temporary chats).
 // UserMessageId: the id of your saved message (for Edit / Regenerate); null in temporary chats.
 // AliceMessageId: her saved reply's id (for 👍 / ✏️); OwnModel: true when her own model wrote it.
+// ClaudeSession: temporary chats with Claude only, the session the browser sends back with the next message.
 public record ChatResponse(int? ConversationId, string Reply, string? ImageUrl, int? UserMessageId = null,
-    int? AliceMessageId = null, bool OwnModel = false);
+    int? AliceMessageId = null, bool OwnModel = false, string? ClaudeSession = null);
 
 public class ConversationNotFoundException(int id) : Exception($"Conversation {id} does not exist.");
 
@@ -93,8 +94,14 @@ public class ChatPipeline(
         secondOpinion = request.SecondOpinion is "auto" or "always" ? request.SecondOpinion : "off";
         List<Attachment> uploads = DecodeAttachments(request.Attachments);   // checked before anything is saved
 
+        // Temporary chats: nothing is saved, with whoever you picked.
         if (request.Temporary)
-            return await HandleTemporary(request, uploads, onDelta);
+            return Conversation.AgentFrom(request.Agent) switch
+            {
+                Conversation.Dewey => await HandleTemporaryDewey(request, uploads, onDelta),
+                Conversation.Claude => await HandleTemporaryClaude(request, uploads, onDelta),
+                _ => await HandleTemporary(request, uploads, onDelta),
+            };
 
         // 0. Retry protection: has this exact request (same RequestId) been seen before?
         Message? earlier = request.RequestId is null ? null
@@ -153,10 +160,10 @@ public class ChatPipeline(
 
             // A chat with DEWEY: he answers instead, and none of ALICE's steps below run.
             if (conversation.Agent == Conversation.Dewey)
-                return await AnswerAsDewey(conversation, userMessage, request.Inspect, onDelta);
+                return await AnswerAsDewey(conversation, userMessage, onDelta);
             // A chat with Claude directly: your message is the task.
             if (conversation.Agent == Conversation.Claude)
-                return await AnswerAsClaude(conversation, userMessage, request.PlanFirst, onDelta);
+                return await AnswerAsClaude(conversation, userMessage, onDelta);
 
             memory.ConversationId = conversation.Id;
             memory.SourceMessageId = userMessage.Id;
@@ -250,13 +257,14 @@ public class ChatPipeline(
 
     // DEWEY's reply (see Brain/Dewey/DeweyChat.cs), saved with Role "dewey". Everything stays on this computer:
     // no OpenAI (no summary, no embeddings), no memory changes, no Claude.
-    // inspect (the 🧹 Inspect button): first his inspection runs (Brain/Dewey/DeweyInspector.cs, plain code);
-    // each finding is shown as a card to approve or skip (and saved with his reply), and he comments on them.
-    private async Task<ChatResponse> AnswerAsDewey(Conversation conversation, Message userMessage, bool inspect,
+    // When you ask him to inspect ("inspect", "tidy up her memory", see DeweyInspector.AskedFor), his inspection
+    // runs first (plain code); each finding is shown as a card to approve or skip (and saved with his reply),
+    // and he comments on them.
+    private async Task<ChatResponse> AnswerAsDewey(Conversation conversation, Message userMessage,
         Func<string, Task>? onDelta)
     {
         string? inspection = null;
-        if (inspect)
+        if (DeweyInspector.AskedFor(userMessage.Text))
         {
             List<Finding> findings = await inspector.Inspect(skipChat: conversation.Id);
             foreach (Finding f in findings)
@@ -288,11 +296,35 @@ public class ChatPipeline(
     // approval cards stream into the reply exactly as when ALICE asks it, and every edit and command still
     // needs your OK. There's no "Let Claude work?" card first: you typed the task yourself, here.
     // Saved with Role "claude", so ALICE's journal, search and training never see it.
-    private async Task<ChatResponse> AnswerAsClaude(Conversation conversation, Message userMessage, bool planFirst,
+    private async Task<ChatResponse> AnswerAsClaude(Conversation conversation, Message userMessage,
+        Func<string, Task>? onDelta)
+    {
+        var (reply, cost, session) = await RunClaude(ClaudeTask(userMessage), conversation.ClaudeSessionId, onDelta);
+        if (session is not null)
+            conversation.ClaudeSessionId = session;   // the next message continues it
+
+        var claudeMessage = new Message
+        {
+            ConversationId = conversation.Id,
+            Role = Conversation.Claude,
+            Text = reply,
+            Model = "claude:" + agentSettings.Model,
+            CostUsd = cost,
+            AgentLog = agentLog.Count == 0 ? null : JsonSerializer.Serialize(agentLog),
+        };
+        db.Messages.Add(claudeMessage);
+        await db.SaveChangesAsync(CancellationToken.None);   // saved even after Stop, with what Claude did
+        return new ChatResponse(conversation.Id, reply, null, userMessage.Id, claudeMessage.Id, OwnModel: false);
+    }
+
+    // One task for Claude, directly (saved or temporary chats). Returns its report (or why it didn't run),
+    // its cost, and its session (to continue next time).
+    private async Task<(string Reply, decimal Cost, string? Session)> RunClaude(string task, string? resume,
         Func<string, Task>? onDelta)
     {
         string reply;
         decimal cost = 0;
+        string? session = null;
         if (onEvent is null)
             reply = "Claude can only be used in the live (streaming) chat.";
         else if (!await claude.IsRunning())
@@ -301,11 +333,9 @@ public class ChatPipeline(
         {
             try
             {
-                AgentResult result = await claude.RunTask(ClaudeTask(userMessage), conversation.ClaudeSessionId, planFirst,
-                    ShowAndRecord, cancel);
+                AgentResult result = await claude.RunTask(task, resume, planFirst: false, ShowAndRecord, cancel);
                 cost = result.CostUsd;
-                if (result.SessionId is not null)
-                    conversation.ClaudeSessionId = result.SessionId;   // the next message continues it
+                session = result.SessionId;
                 logger.LogInformation("Claude (direct) finished in {Turns} turn(s), about ${Cost:0.00}.", result.Turns, result.CostUsd);
                 reply = result.Report.Trim().Length > 0 ? result.Report.Trim()
                     : result.IsError ? "Claude stopped with a problem and didn't say what." : "Done.";
@@ -322,19 +352,32 @@ public class ChatPipeline(
         }
         if (onDelta is not null && reply != StoppedMark)
             await onDelta(reply);
+        return (reply, cost, session);
+    }
 
-        var claudeMessage = new Message
-        {
-            ConversationId = conversation.Id,
-            Role = Conversation.Claude,
-            Text = reply,
-            Model = "claude:" + agentSettings.Model,
-            CostUsd = cost,
-            AgentLog = agentLog.Count == 0 ? null : JsonSerializer.Serialize(agentLog),
-        };
-        db.Messages.Add(claudeMessage);
-        await db.SaveChangesAsync(CancellationToken.None);   // saved even after Stop, with what Claude did
-        return new ChatResponse(conversation.Id, reply, null, userMessage.Id, claudeMessage.Id, OwnModel: false);
+    // A TEMPORARY chat with D.E.W.E.Y.: nothing saved, the browser sends the chat so far. No inspection here:
+    // his cards need a saved reply to be approved on.
+    private async Task<ChatResponse> HandleTemporaryDewey(ChatRequest request, List<Attachment> uploads, Func<string, Task>? onDelta)
+    {
+        var chat = (request.History ?? []).TakeLast(MaxTemporaryHistory)
+            .Select(h => (h.Role == "user", h.Text))
+            .Append((true, (request.Message + string.Concat(uploads.Select(u => $"\n[Attached: {u.FileName}. You can't open files yet.]"))).Trim()))
+            .ToList();
+        DeweyReply reply = await dewey.AnswerTemporary(chat, onDelta, cancel);
+        return new ChatResponse(null, reply.Text, null);
+    }
+
+    // A TEMPORARY chat with Claude: the chat isn't saved, but Claude's work is real (files it changes stay
+    // changed). The browser keeps Claude's session and sends it back, so Claude still remembers the conversation.
+    // Attachments aren't saved either, so Claude can't open them.
+    private async Task<ChatResponse> HandleTemporaryClaude(ChatRequest request, List<Attachment> uploads, Func<string, Task>? onDelta)
+    {
+        string task = string.Join("\n", uploads
+            .Select(u => $"[Attached: {u.FileName}, but in a temporary chat it isn't saved anywhere you can open]")
+            .Prepend(request.Message).Where(t => t.Length > 0));
+        var (reply, cost, session) = await RunClaude(task, request.ClaudeSession, onDelta);
+        logger.LogInformation("Claude (temporary chat): about ${Cost:0.00}.", cost);
+        return new ChatResponse(null, reply, null, ClaudeSession: session ?? request.ClaudeSession);
     }
 
     // Your message as Claude's task, with where your attachments were saved (Claude opens them from there).

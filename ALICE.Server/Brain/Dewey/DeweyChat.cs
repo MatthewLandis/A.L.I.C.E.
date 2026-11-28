@@ -42,15 +42,38 @@ public class DeweyChat(AliceDbContext db, OllamaChat ollama, DeweySettings setti
 
     public const string StoppedMark = "*(stopped)*";
 
+    // A saved chat with him: he reads its newest messages.
     // Stop (cancel) at any point gives back what he'd said so far, marked "(stopped)".
     // inspection: what his inspection found (DeweyInspector.Summary), for him to comment on; null = a normal message.
-    public async Task<DeweyReply> Answer(int conversationId, Func<string, Task>? onDelta, CancellationToken cancel,
-        string? inspection = null)
+    public Task<DeweyReply> Answer(int conversationId, Func<string, Task>? onDelta, CancellationToken cancel,
+        string? inspection = null) =>
+        Stoppable(async shown =>
+        {
+            // The newest messages of this chat, oldest first. Attachments: he can't open them, so just their names.
+            var recent = await db.Messages
+                .Where(m => m.ConversationId == conversationId && (m.Role == "user" || m.Role == Conversation.Dewey))
+                .OrderByDescending(m => m.Id)
+                .Take(settings.MaxMessages)
+                .Select(m => new { m.Role, m.Text, Files = m.Attachments.Select(a => a.FileName).ToList() })
+                .ToListAsync(cancel);
+            recent.Reverse();
+            var chat = recent.Select(m => (m.Role == "user",
+                (m.Text + string.Concat(m.Files.Select(f => $"\n[Attached: {f}. You can't open files yet.]"))).Trim())).ToList();
+            return await Ask(chat, shown, onDelta, cancel, inspection);
+        }, cancel);
+
+    // A temporary chat with him: nothing is saved, so the browser sends the chat so far.
+    // chat: (fromUser, text) pairs, oldest first, ending with your new message.
+    public Task<DeweyReply> AnswerTemporary(List<(bool FromUser, string Text)> chat, Func<string, Task>? onDelta,
+        CancellationToken cancel) =>
+        Stoppable(shown => Ask(chat.TakeLast(settings.MaxMessages).ToList(), shown, onDelta, cancel, null), cancel);
+
+    private static async Task<DeweyReply> Stoppable(Func<System.Text.StringBuilder, Task<DeweyReply>> ask, CancellationToken cancel)
     {
         var shown = new System.Text.StringBuilder();   // what you've seen so far (kept if you press Stop)
         try
         {
-            return await Ask(conversationId, shown, onDelta, cancel, inspection);
+            return await ask(shown);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -59,8 +82,8 @@ public class DeweyChat(AliceDbContext db, OllamaChat ollama, DeweySettings setti
         }
     }
 
-    private async Task<DeweyReply> Ask(int conversationId, System.Text.StringBuilder shown, Func<string, Task>? onDelta,
-        CancellationToken cancel, string? inspection)
+    private async Task<DeweyReply> Ask(List<(bool FromUser, string Text)> chat, System.Text.StringBuilder shown,
+        Func<string, Task>? onDelta, CancellationToken cancel, string? inspection)
     {
         // dewey.md: his personality goes in the instructions; its "## How you sound" exchanges are sent as a short
         // practice conversation instead (like ALICE's), because a model copies its own earlier replies far more
@@ -82,20 +105,9 @@ public class DeweyChat(AliceDbContext db, OllamaChat ollama, DeweySettings setti
             }
         }
 
-        // The newest messages of this chat, oldest first. Attachments: he can't open them, so just their names.
-        var recent = await db.Messages
-            .Where(m => m.ConversationId == conversationId && (m.Role == "user" || m.Role == Conversation.Dewey))
-            .OrderByDescending(m => m.Id)
-            .Take(settings.MaxMessages)
-            .Select(m => new { m.Role, m.Text, Files = m.Attachments.Select(a => a.FileName).ToList() })
-            .ToListAsync(cancel);
-        recent.Reverse();
-        foreach (var m in recent)
-        {
-            string text = m.Text + string.Concat(m.Files.Select(f => $"\n[Attached: {f}. You can't open files yet.]"));
-            messages.Add(OllamaChat.Message(m.Role == "user" ? "user" : "assistant", text.Trim()));
-        }
-        // The 🧹 Inspect button: the result goes with your message (only this once; the cards keep the details).
+        foreach (var (fromUser, text) in chat)
+            messages.Add(OllamaChat.Message(fromUser ? "user" : "assistant", text));
+        // You asked him to inspect: the result goes with your message (only this once; the cards keep the details).
         if (inspection is not null && messages[^1]["role"]?.GetValue<string>() == "user")
             messages[^1]["content"] = messages[^1]["content"]!.GetValue<string>() + "\n\n<reference_data>\n" +
                 ReferenceData.Clean(inspection) + "\n</reference_data>\nReact to this inspection in two or three sentences.";
