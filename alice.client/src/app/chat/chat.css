@@ -933,3 +933,7 @@ form button.attach:hover {
   background: none;
   cursor: zoom-in;
 }
+
+/* ALICE | DEWEY: the chosen one stands out (minimal, restyle as you like). */
+.agent-picker button[aria-pressed="true"] { font-weight: bold; text-decoration: underline; }
+.reply .speaker { display: block; font-weight: bold; }

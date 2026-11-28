@@ -78,7 +78,9 @@ public class EmbeddingBackfill(IServiceScopeFactory scopes, IEmbedder embedder, 
         while (!stoppingToken.IsCancellationRequested)
         {
             var batch = db.Messages
-                .Where(m => m.Embedding == null && (m.Role == "user" || m.Role == "alice"))
+                // (not chats with DEWEY: they stay on this computer and ALICE doesn't search them)
+                .Where(m => m.Embedding == null && (m.Role == "user" || m.Role == "alice")
+                            && m.Conversation.Agent == Conversation.Alice)
                 .OrderBy(m => m.Id)
                 .Take(BatchSize)
                 .ToList();

@@ -4,9 +4,12 @@ export interface ChatResponse {
   imageUrl: string | null; // set when ALICE created an image
 }
 
+// Who a chat is with: ALICE, or DEWEY (her organizer, on his own model).
+export type Agent = 'alice' | 'dewey';
+
 export interface ChatMessage {
   id?: number;                 // the saved message's id: yours for Edit / Regenerate, hers for 👍 / ✏️ (not set in temporary chats)
-  role: 'user' | 'alice';
+  role: 'user' | Agent;        // 'dewey' = a reply from DEWEY
   ownModel?: boolean;          // her own model wrote this reply (only those can be 👍'd)
   voice?: VoiceMark;           // your 👍 / ✏️ on this reply, for training her voice
   text: string;
@@ -125,7 +128,8 @@ export interface ChatRequest {
   message: string;
   requestId: string;   // random Id: if the same request arrives twice, the server answers it only once
   temporary: boolean;  // true = nothing is saved and memory can't change
-  history?: { role: 'user' | 'alice'; text: string }[]; // only for temporary chats
+  history?: { role: ChatMessage['role']; text: string }[]; // only for temporary chats
+  agent?: Agent; // who a NEW chat is with (the server ignores it for existing chats)
   attachments?: { name: string; contentType: string; base64: string }[];
   answerAgainFrom?: number; // Edit / Regenerate: answer this saved message again (everything after it is removed)
   secondOpinion?: SecondOpinionMode; // Claude's second opinion (the server treats a missing value as 'off')
@@ -160,12 +164,13 @@ export interface ConversationInfo {
   createdAt: string; // dates arrive from the server as text, e.g. "2026-11-16T23:44:32Z"
   updatedAt?: string; // when its newest message was written (the list is sorted by this)
   snippet?: string | null; // while searching: the matching bit of a message
+  agent?: Agent; // who the chat is with
 }
 
 // A saved message, as the server sends it when reopening a chat.
 export interface StoredMessage {
   id?: number;
-  role: 'user' | 'alice';
+  role: 'user' | Agent;
   text: string;
   createdAt: string;
   imageUrl: string | null;

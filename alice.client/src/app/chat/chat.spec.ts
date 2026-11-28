@@ -115,6 +115,51 @@ describe('Chat', () => {
     expect(fake.conversationsLoaded).toBe(2); // once on startup, once after the new chat was created
   });
 
+  it('DEWEY: picking him starts a new chat with him, and his reply is his', () => {
+    const chat = create();
+    expect(chat.agent()).toBe('alice'); // ALICE by default
+    chat.setAgent('dewey');
+    chat.draft.set('Is her memory tidy?');
+    chat.send();
+
+    expect(fake.requests[0]).toMatchObject({ conversationId: null, agent: 'dewey', temporary: false });
+    expect(chat.messages()[1].role).toBe('dewey');
+    fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'Barely.', imageUrl: null, aliceMessageId: 4, ownModel: false });
+    fake.streams[0].complete();
+    expect(chat.canMarkVoice(1)).toBe(false); // no 👍 / ✏️: his replies never train her voice
+  });
+
+  it('DEWEY: switching back to ALICE empties the screen; temporary chats are hers', () => {
+    const chat = create();
+    chat.setAgent('dewey');
+    chat.draft.set('Hi');
+    chat.send();
+    fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'HELLO.', imageUrl: null });
+    fake.streams[0].complete();
+
+    chat.setAgent('alice');
+    expect(chat.messages().length).toBe(0);
+    expect(chat.conversationId()).toBeNull();
+
+    chat.setAgent('dewey');
+    chat.setTemporary(true);
+    expect(chat.agent()).toBe('alice');
+  });
+
+  it('DEWEY: a reopened chat of his is with him', () => {
+    localStorage.setItem('alice.conversationId', '12');
+    fake.storedMessages = [
+      { id: 30, role: 'user', text: 'Hi', createdAt: '2026-11-16T10:00:00Z', imageUrl: null },
+      { id: 31, role: 'dewey', text: 'AT LAST.', createdAt: '2026-11-16T10:00:05Z', imageUrl: null },
+    ];
+    const chat = create();
+
+    expect(chat.agent()).toBe('dewey');
+    chat.regenerate(1);
+    expect(fake.requests[0]).toMatchObject({ conversationId: 12, answerAgainFrom: 30 });
+    expect(chat.messages()[1]).toMatchObject({ role: 'dewey', text: '' }); // he answers again, not ALICE
+  });
+
   it('sends a different request id for each message', () => {
     const chat = create();
     chat.draft.set('One');

@@ -7,7 +7,9 @@ namespace ALICE.Server.Controllers;
 
 // What Angular gets back when it lists chats or reopens one.
 // UpdatedAt: when its newest message was written. Snippet: when searching, the matching bit of a message.
-public record ConversationInfo(int Id, string Title, DateTime CreatedAt, DateTime UpdatedAt, string? Snippet = null);
+// Agent: who the chat is with, "alice" or "dewey".
+public record ConversationInfo(int Id, string Title, DateTime CreatedAt, DateTime UpdatedAt, string? Snippet = null,
+    string Agent = Conversation.Alice);
 public record RenameRequest(string? Title);
 // AgentLog: Claude's work events for this reply (a JSON list), or null.
 // Attachments: the files you attached to this message (empty list if none).
@@ -38,9 +40,10 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
 
         if (query.Length > 0)
         {
-            // Your messages and ALICE's replies that contain the words (newest first).
+            // Your messages and ALICE's (or DEWEY's) replies that contain the words (newest first).
             var hits = await db.Messages
-                .Where(m => (m.Role == "user" || m.Role == "alice") && m.Text.ToLower().Contains(query))
+                .Where(m => (m.Role == "user" || m.Role == "alice" || m.Role == Conversation.Dewey)
+                            && m.Text.ToLower().Contains(query))
                 .OrderByDescending(m => m.Id)
                 .Take(500)
                 .Select(m => new { m.ConversationId, m.Text })
@@ -54,14 +57,14 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
         var rows = await chats
             .Select(c => new
             {
-                c.Id, c.Title, c.CreatedAt,
+                c.Id, c.Title, c.CreatedAt, c.Agent,
                 // the time of its newest message: chats you used recently come first
                 UpdatedAt = c.Messages.Max(m => (DateTime?)m.CreatedAt) ?? c.CreatedAt,
             })
             .OrderByDescending(c => c.UpdatedAt)
             .Take(MaxListed)
             .ToListAsync();
-        return rows.Select(c => new ConversationInfo(c.Id, c.Title, c.CreatedAt, c.UpdatedAt, snippets.GetValueOrDefault(c.Id)))
+        return rows.Select(c => new ConversationInfo(c.Id, c.Title, c.CreatedAt, c.UpdatedAt, snippets.GetValueOrDefault(c.Id), c.Agent))
             .ToList();
     }
 
@@ -110,7 +113,7 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
     }
 
     // GET /api/conversations/12/messages → that chat's messages, oldest first.
-    // Only your messages and ALICE's replies ("[memory]" notes are for ALICE, not the screen).
+    // Only your messages and ALICE's or DEWEY's replies ("[memory]" notes are for ALICE, not the screen).
     // Select(...) picks just these columns, so image bytes are NOT loaded here.
     [HttpGet("{id:int}/messages")]
     public async Task<ActionResult<List<StoredMessage>>> Messages(int id)
@@ -119,7 +122,7 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
             return NotFound();
 
         var rows = await db.Messages
-            .Where(m => m.ConversationId == id && (m.Role == "user" || m.Role == "alice"))
+            .Where(m => m.ConversationId == id && (m.Role == "user" || m.Role == "alice" || m.Role == Conversation.Dewey))
             .OrderBy(m => m.Id)
             .Select(m => new
             {
@@ -140,7 +143,7 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
                 m.ImageId is int imageId ? "/api/images/" + imageId : null,
                 m.AgentLog is null ? null : JsonDocument.Parse(m.AgentLog).RootElement.Clone(),
                 m.Files.Select(f => new AttachmentInfo(f.FileName, f.ContentType, "/api/attachments/" + f.Id)).ToList(),
-                m.Model?.StartsWith(Services.ChatPipeline.OwnModelPrefix) == true,
+                m.Role == "alice" && m.Model?.StartsWith(Services.ChatPipeline.OwnModelPrefix) == true,   // (no 👍 for DEWEY)
                 m.VoiceKind is null ? null : new VoiceInfo(m.VoiceKind, m.VoiceText)))
             .ToList();
     }

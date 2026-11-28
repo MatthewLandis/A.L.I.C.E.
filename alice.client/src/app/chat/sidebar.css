@@ -201,3 +201,6 @@ li.current .actions,
     display: block;
   }
 }
+
+/* DEWEY's chats in the list (minimal). */
+.agent-tag { font-size: 0.75em; font-weight: bold; margin-right: 0.3em; }

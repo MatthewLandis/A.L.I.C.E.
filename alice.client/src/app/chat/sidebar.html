@@ -32,7 +32,7 @@
         <button type="button" class="chat" (click)="open.emit(chat.id)" [disabled]="busy()"
                 [title]="busy() ? 'Wait for ALICE to finish (or press Stop)' : chat.title"
                 [attr.aria-current]="chat.id === currentId() ? 'page' : null">
-          <span class="title">{{ chat.title }}</span>
+          <span class="title">@if (chat.agent === 'dewey') {<span class="agent-tag">DEWEY</span> }{{ chat.title }}</span>
           @if (chat.snippet) {
           <span class="snippet">{{ chat.snippet }}</span>
           }

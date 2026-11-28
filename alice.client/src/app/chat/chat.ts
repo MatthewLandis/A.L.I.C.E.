@@ -11,7 +11,7 @@ import { Sidebar } from './sidebar';
 import { ImageViewer, ViewedImage } from './image-viewer';
 import { applyAgentEvent, groupWork, isAgentEvent, toolSummary, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
-import { Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, SecondOpinionMode, StreamEvent, UndoState, VoiceCounts, VoiceMark } from '../interfaces/interfaces';
+import { Agent, Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, SecondOpinionMode, StreamEvent, UndoState, VoiceCounts, VoiceMark } from '../interfaces/interfaces';
 
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
 const SAVED_CHAT_KEY = 'alice.conversationId';
@@ -34,6 +34,7 @@ export class Chat {
   readonly conversationId = signal<number | null>(null); // set by the server after the first message
   readonly conversations = signal<ConversationInfo[]>([]); // past chats, newest first
   readonly temporary = signal(false); // true = nothing is saved, memory can't change
+  readonly agent = signal<Agent>('alice'); // who this chat is with (the ALICE | DEWEY buttons)
   readonly secondOpinion = signal<SecondOpinionMode>(readSecondOpinion()); // Claude's second opinion (remembered)
   readonly pending = signal<PendingAttachment[]>([]); // files added but not sent yet
   readonly attachError = signal('');                  // e.g. "too big"
@@ -104,6 +105,7 @@ export class Chat {
       message: text, requestId, temporary, history,
       attachments: attachments.length > 0 ? attachments : undefined,
       secondOpinion: this.secondOpinion(),
+      agent: this.agent(),
     }, isNewChat);
   }
 
@@ -112,7 +114,8 @@ export class Chat {
   private streamReply(request: ChatRequest, isNewChat: boolean) {
     this.sending.set(true);
     this.startTimer();
-    this.addMessage('alice', ''); // an empty reply that fills in as her words arrive
+    const agent = this.agent();
+    this.addMessage(agent, ''); // an empty reply that fills in as the words arrive (hers or DEWEY's)
     const index = this.messages().length - 1;
 
     // defer(...) builds the request fresh each time it's (re)tried; retry once after 1 second.
@@ -132,7 +135,7 @@ export class Chat {
         next: (event) => this.handleEvent(event, index, isNewChat),
         error: (err) => {
           console.log(err);
-          this.updateMessage(index, { text: 'Sorry, I could not reach ALICE. Please try again.' });
+          this.updateMessage(index, { text: `Sorry, I could not reach ${agentName(agent)}. Please try again.` });
         },
       });
   }
@@ -485,6 +488,9 @@ export class Chat {
       next: (stored) => {
         this.conversationId.set(id);
         saveChat(id);
+        // Who it's with: DEWEY if he has replied in it (or the chat list says so), otherwise ALICE.
+        const listed = this.conversations().find((c) => c.id === id)?.agent;
+        this.agent.set(stored.some((m) => m.role === 'dewey') || listed === 'dewey' ? 'dewey' : 'alice');
         this.messages.set(stored.map((m) => {
           const message: ChatMessage = {
             id: m.id, // yours: for Edit / Regenerate; hers: for 👍 / ✏️
@@ -564,7 +570,18 @@ export class Chat {
   setTemporary(on: boolean) {
     this.newChat();
     this.temporary.set(on);
+    if (on) this.agent.set('alice'); // temporary chats are with ALICE only
   }
+
+  // ALICE | DEWEY: choosing who to talk to starts a fresh chat with them (a chat is always with one of them).
+  setAgent(agent: Agent) {
+    if (this.sending() || (agent === this.agent() && this.messages().length === 0)) return;
+    this.newChat();
+    this.temporary.set(false);
+    this.agent.set(agent);
+  }
+
+  readonly agentName = agentName;
 
   // Claude's second opinion: Off / Auto / Always (kept for next time).
   setSecondOpinion(mode: SecondOpinionMode) {
@@ -603,6 +620,11 @@ export function stoppedMessage(msg: ChatMessage): ChatMessage {
       ? { kind: 'approval', approval: { ...w.approval, state: 'denied' } }
       : w)),
   };
+}
+
+// How each one is written on screen.
+export function agentName(agent: Agent): string {
+  return agent === 'dewey' ? 'DEWEY' : 'ALICE';
 }
 
 // Milliseconds → "12s" under a minute, "1m 05s" after that.

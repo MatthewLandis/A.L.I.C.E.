@@ -17,6 +17,13 @@ public class Conversation
     // ("make the bubbles less round" still knows what Claude just built). Null = none yet.
     public string? ClaudeSessionId { get; set; }
 
+    // Who this chat is with: "alice" (default) or "dewey" (her organizer, Brain/Dewey/DeweyChat.cs).
+    // Chosen when the chat starts and never changes, so the two never mix in one chat.
+    public string Agent { get; set; } = Alice;
+
+    public const string Alice = "alice";
+    public const string Dewey = "dewey";
+
     // All messages in this conversation.
     public List<Message> Messages { get; set; } = [];
 }

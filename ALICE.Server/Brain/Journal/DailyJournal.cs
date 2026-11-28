@@ -44,7 +44,9 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
 
         (DateTime from, DateTime to) = UtcRange(day);
         var messages = await db.Messages
-            .Where(m => m.CreatedAt >= from && m.CreatedAt < to && (m.Role == "user" || m.Role == "alice" || m.Role == "memory"))
+            // (her own chats only: chats with DEWEY aren't part of her day)
+            .Where(m => m.CreatedAt >= from && m.CreatedAt < to && (m.Role == "user" || m.Role == "alice" || m.Role == "memory")
+                        && m.Conversation.Agent == Conversation.Alice)
             .OrderBy(m => m.Id)
             .Select(m => new DayMessage(m.ConversationId, m.Conversation.Title, m.Role, m.Text, m.CreatedAt, m.AgentLog))
             .ToListAsync(cancel);

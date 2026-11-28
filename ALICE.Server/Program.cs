@@ -33,6 +33,16 @@ builder.Services.AddSingleton(ollamaSettings);
 // A long first reply includes loading her into the GPU, so allow 5 minutes.
 builder.Services.AddHttpClient<OllamaChat>(http => http.Timeout = TimeSpan.FromMinutes(5));
 
+// DEWEY, ALICE's organizer: his own chats, on his own model in Ollama (Brain/Dewey/).
+var deweySettings = new DeweySettings();
+builder.Configuration.GetSection("Dewey").Bind(deweySettings);
+builder.Services.AddSingleton(deweySettings);
+builder.Services.AddScoped(sp => new DeweyChat(
+    sp.GetRequiredService<AliceDbContext>(),
+    sp.GetRequiredService<OllamaChat>(),
+    deweySettings,
+    Path.Combine(builder.Environment.ContentRootPath, "Brain", "Dewey", "dewey.md")));
+
 // ALICE's helpers. "Scoped" = a fresh one for every request (they keep per-request totals and notes).
 builder.Services.AddScoped<OpenAIService>();
 builder.Services.AddScoped<IMemoryAI>(sp => sp.GetRequiredService<OpenAIService>());

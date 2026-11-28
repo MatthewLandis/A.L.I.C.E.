@@ -47,9 +47,11 @@ public partial class HistoryService(AliceDbContext db, IEmbedder embedder, ILogg
         if (Word().Matches(query).Count == 0)
             return "No search words were given.";
 
-        // Only your messages and ALICE's replies, not ones she can already see, not fully erased ones.
+        // Only your messages and ALICE's replies, not ones she can already see, not fully erased ones,
+        // and not chats with DEWEY (those are his).
         var searchable = db.Messages.Where(m =>
             (m.Role == "user" || m.Role == "alice")
+            && m.Conversation.Agent == Conversation.Alice
             && !alreadyVisible.Contains(m.Id)
             && m.Text != ErasePrompt.WholeMessageErased);
 

@@ -21,7 +21,8 @@ public record ChatRequest(
     List<HistoryItem>? History = null,
     List<AttachmentUpload>? Attachments = null,
     int? AnswerAgainFrom = null,    // Edit / Regenerate: answer this saved message of yours again (Message = its text)
-    string? SecondOpinion = null);  // Claude's second opinion: "off" (default), "auto" (ALICE decides) or "always"
+    string? SecondOpinion = null,   // Claude's second opinion: "off" (default), "auto" (ALICE decides) or "always"
+    string? Agent = null);          // who a NEW chat is with: "alice" (default) or "dewey"; ignored for existing chats
 
 // Thrown when an attachment isn't allowed (wrong type, too big, too many); the message says why.
 public class AttachmentRejectedException(string reason) : Exception(reason);
@@ -43,8 +44,8 @@ public class ConversationNotFoundException(int id) : Exception($"Conversation {i
 public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
     ConversationLocks locks, IEmbedder embedder, ClaudeAgentClient claude, ApprovalBroker approvals,
-    IClaudeCritic critic, Callosum callosum, SelfFiles selfFiles, OllamaChat ownModel, IWebHostEnvironment env,
-    ILogger<ChatPipeline> logger)
+    IClaudeCritic critic, Callosum callosum, SelfFiles selfFiles, OllamaChat ownModel, DeweyChat dewey,
+    IWebHostEnvironment env, ILogger<ChatPipeline> logger)
 {
     // Temporary chats only send this many earlier messages from the browser.
     private const int MaxTemporaryHistory = 20;
@@ -105,7 +106,11 @@ public class ChatPipeline(
             conversation = await db.Conversations.FindAsync(id) ?? throw new ConversationNotFoundException(id);
         else
         {
-            conversation = new Conversation { Title = MakeTitle(request.Message.Length > 0 ? request.Message : uploads[0].FileName) };
+            conversation = new Conversation
+            {
+                Title = MakeTitle(request.Message.Length > 0 ? request.Message : uploads[0].FileName),
+                Agent = request.Agent == Conversation.Dewey ? Conversation.Dewey : Conversation.Alice,
+            };
             db.Conversations.Add(conversation);
             await db.SaveChangesAsync();
         }
@@ -143,6 +148,10 @@ public class ChatPipeline(
                 await db.SaveChangesAsync();
                 SaveForClaude(uploads);   // copies Claude can open (see UploadsFolder)
             }
+
+            // A chat with DEWEY: he answers instead, and none of ALICE's steps below run.
+            if (conversation.Agent == Conversation.Dewey)
+                return await AnswerAsDewey(conversation, userMessage, onDelta);
 
             memory.ConversationId = conversation.Id;
             memory.SourceMessageId = userMessage.Id;
@@ -232,6 +241,28 @@ public class ChatPipeline(
             string? imageUrl = newImage is null ? null : $"/api/images/{newImage.Id}";
             return new ChatResponse(conversation.Id, reply, imageUrl, userMessage.Id, aliceMessage.Id, ownModel.Enabled);
         }
+    }
+
+    // DEWEY's reply (see Brain/Dewey/DeweyChat.cs), saved with Role "dewey". Everything stays on this computer:
+    // no OpenAI (no summary, no embeddings), no memory changes, no Claude.
+    private async Task<ChatResponse> AnswerAsDewey(Conversation conversation, Message userMessage, Func<string, Task>? onDelta)
+    {
+        DeweyReply reply = await dewey.Answer(conversation.Id, onDelta, cancel);
+        var deweyMessage = new Message
+        {
+            ConversationId = conversation.Id,
+            Role = Conversation.Dewey,
+            Text = reply.Text,
+            Model = OwnModelPrefix + dewey.Model,
+            InputTokens = reply.InputTokens,
+            OutputTokens = reply.OutputTokens,
+            ContextTokens = reply.InputTokens,
+            CostUsd = 0,   // his own model: free
+        };
+        db.Messages.Add(deweyMessage);
+        await db.SaveChangesAsync(CancellationToken.None);   // saved even after Stop, like ALICE's
+        logger.LogInformation("DEWEY: {In:N0} tokens in, {Out:N0} out.", reply.InputTokens, reply.OutputTokens);
+        return new ChatResponse(conversation.Id, reply.Text, null, userMessage.Id, deweyMessage.Id, OwnModel: false);
     }
 
     // Which model wrote her reply, saved on it: "ollama:alice:stage1" (her own) or "openai:…".
@@ -813,13 +844,14 @@ public class ChatPipeline(
     private async Task<ChatResponse?> FindAnswer(Message userMessage)
     {
         var reply = await db.Messages
-            .Where(m => m.ConversationId == userMessage.ConversationId && m.Id > userMessage.Id && m.Role == "alice")
+            .Where(m => m.ConversationId == userMessage.ConversationId && m.Id > userMessage.Id
+                        && (m.Role == "alice" || m.Role == Conversation.Dewey))
             .OrderBy(m => m.Id)
-            .Select(m => new { m.Id, m.Text, m.Model, ImageId = m.Image != null ? (int?)m.Image.Id : null })
+            .Select(m => new { m.Id, m.Role, m.Text, m.Model, ImageId = m.Image != null ? (int?)m.Image.Id : null })
             .FirstOrDefaultAsync();
         return reply is null ? null
             : new ChatResponse(userMessage.ConversationId, reply.Text, reply.ImageId is int i ? $"/api/images/{i}" : null, userMessage.Id,
-                reply.Id, reply.Model?.StartsWith(OwnModelPrefix) == true);
+                reply.Id, reply.Role == "alice" && reply.Model?.StartsWith(OwnModelPrefix) == true);
     }
 
     // Folds the oldest messages into the summary when the chat gets big (see ContextWindow for the rules).

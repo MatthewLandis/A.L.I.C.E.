@@ -77,15 +77,16 @@ public partial class OllamaChat(HttpClient http, OllamaSettings settings)
     }
 
     // One reply from her. Text streams to onDelta as it arrives; tool calls come back in the result.
+    // model / contextTokens: another model than hers (DEWEY uses this); null = hers, from the settings.
     public async Task<OllamaReply> Chat(List<JsonObject> messages, List<JsonObject> tools,
-        Func<string, Task>? onDelta, CancellationToken cancel)
+        Func<string, Task>? onDelta, CancellationToken cancel, string? model = null, int? contextTokens = null)
     {
         var body = new JsonObject
         {
-            ["model"] = settings.Model,
+            ["model"] = model ?? settings.Model,
             ["messages"] = new JsonArray(messages.Select(m => (JsonNode)m.DeepClone()).ToArray()),
             ["stream"] = true,
-            ["options"] = new JsonObject { ["num_ctx"] = settings.ContextTokens },
+            ["options"] = new JsonObject { ["num_ctx"] = contextTokens ?? settings.ContextTokens },
         };
         if (tools.Count > 0)
             body["tools"] = new JsonArray(tools.Select(t => (JsonNode)t.DeepClone()).ToArray());

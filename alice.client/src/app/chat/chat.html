@@ -15,6 +15,13 @@
     <h1>A.L.I.C.E.</h1>
     <p>Autonomous Layered Intelligence Coordination Engine</p>
     <nav>
+      <!-- Who you're talking to. Picking the other one starts a new chat with them. -->
+      <div class="agent-picker" role="group" aria-label="Talk to">
+        <button type="button" [attr.aria-pressed]="agent() === 'alice'" [disabled]="sending()" (click)="setAgent('alice')">ALICE</button>
+        <button type="button" [attr.aria-pressed]="agent() === 'dewey'" [disabled]="sending()" (click)="setAgent('dewey')">DEWEY</button>
+      </div>
+      <!-- Temporary chats and Claude's second opinion are ALICE's features, so DEWEY's chats don't show them. -->
+      @if (agent() === 'alice') {
       <label class="toggle">
         <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
         Temporary chat
@@ -29,6 +36,7 @@
           <option value="always">Always</option>
         </select>
       </label>
+      }
       <!-- Her voice tally: replies you've 👍'd / ✏️'d, toward the next training round. Click for details. -->
       <div class="voice-tally">
         <button type="button" (click)="tallyOpen.set(!tallyOpen())" [attr.aria-expanded]="tallyOpen()"
@@ -64,17 +72,26 @@
     <div class="column" [class.empty]="messages().length === 0">
       <!-- Welcome title, only on an empty chat (just decoration: disappears with the first message). -->
       @if (messages().length === 0) {
-      <div class="welcome">
+      <div class="welcome" [class.dewey]="agent() === 'dewey'">
+        @if (agent() === 'dewey') {
+        <h2>D.E.W.E.Y.</h2>
+        <p>Data Entropy Warden, Efficiency Yield</p>
+        } @else {
         <h2>A.L.I.C.E.</h2>
         <p>Autonomous Layered Intelligence Coordination Engine</p>
+        }
       </div>
       }
       @if (temporary()) {
       <p class="notice">Temporary chat: nothing here is saved, and ALICE's memory won't change.</p>
       }
       @for (msg of messages(); track $index) {
-      @if (msg.role === 'alice') {
-      <article class="reply">
+      @if (msg.role !== 'user') {
+      <!-- A reply: ALICE's, or DEWEY's (class "dewey", with his name above it). -->
+      <article class="reply" [class.dewey]="msg.role === 'dewey'">
+        @if (msg.role === 'dewey') {
+        <small class="speaker">DEWEY</small>
+        }
         <!-- Tool trace: what ALICE used for this reply ("Web search ×2 · Read file ×3"), live and after reload.
              Click it to see each use in order. -->
         @if (msg.tools?.length) {
@@ -354,7 +371,7 @@
     <button type="button" class="attach" (click)="picker.click()" aria-label="Attach files" title="Attach files">+</button>
     <input #picker type="file" multiple hidden [accept]="acceptedFiles" (change)="onFilesPicked(picker)" />
     <textarea #messageBox rows="1"
-              placeholder="How may I assist you?"
+              [placeholder]="agent() === 'dewey' ? 'What needs organizing?' : 'How may I assist you?'"
               [value]="draft()"
               (input)="draft.set($any($event.target).value)"
               (keydown)="onKeydown($event)"

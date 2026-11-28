@@ -65,6 +65,10 @@ namespace ALICE.Server.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("Agent")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<string>("ClaudeSessionId")
                         .HasColumnType("text");
 
