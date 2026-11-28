@@ -8,65 +8,54 @@
 <div class="backdrop" (click)="sidebarOpen.set(false)"></div>
 }
 <section>
-  <!-- Slim top bar: name on the left, Temporary chat in the middle, controls on the right.
-       brand and nav share the space equally, so the middle stays in the middle. -->
+  <!-- Top bar: who you're talking to on the left, Temporary on the right. The same controls for every agent,
+       so nothing moves when you switch. ☰ is only here while the chat list is hidden. -->
   <header>
-    <div class="brand">
-      <button type="button" class="menu" (click)="sidebarOpen.set(!sidebarOpen())"
-              [attr.aria-expanded]="sidebarOpen()" aria-label="Show or hide the chat list" title="Chats">☰</button>
-      <h1>A.L.I.C.E.</h1>
-      <p>Autonomous Layered Intelligence Coordination Engine</p>
+    @if (!sidebarOpen()) {
+    <button type="button" class="menu" (click)="sidebarOpen.set(true)" aria-label="Show the chat list" title="Chats">☰</button>
+    }
+    <!-- Picking someone else starts a new chat with them. -->
+    <div class="agent-picker" role="group" aria-label="Talk to">
+      <button type="button" [attr.aria-pressed]="agent() === 'alice'" [disabled]="sending()" (click)="setAgent('alice')">
+        <app-agent-icon agent="alice" /><span class="name">A.L.I.C.E.</span>
+      </button>
+      <span class="divider" aria-hidden="true"></span>
+      <button type="button" [attr.aria-pressed]="agent() === 'claude'" [disabled]="sending()" (click)="setAgent('claude')">
+        <app-agent-icon agent="claude" /><span>Claude</span>
+      </button>
+      <span class="divider" aria-hidden="true"></span>
+      <!-- The number: cards in his nightly report still waiting for you (the "🧹 Daily inspection" chat). -->
+      <button type="button" [attr.aria-pressed]="agent() === 'dewey'" [disabled]="sending()" (click)="setAgent('dewey')"
+              [title]="deweyWaiting() ? deweyWaiting() + ' card(s) waiting in his Daily inspection chat' : ''">
+        <app-agent-icon agent="dewey" /><span class="name">D.E.W.E.Y.</span>
+        @if (deweyWaiting()) { <span class="waiting">{{ deweyWaiting() }}</span> }
+      </button>
     </div>
     <!-- Temporary chat: nothing is saved. Works with all three; switching who you talk to keeps it on. -->
-    <label class="toggle temporary-toggle">
-      <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
-      Temporary chat
+    <label class="toggle" title="Temporary chat: nothing is saved">
+      <span>Temporary</span>
+      <input type="checkbox" aria-label="Temporary chat" [checked]="temporary()"
+             (change)="setTemporary($any($event.target).checked)" />
     </label>
-    <nav>
-      <!-- Who you're talking to. Picking the other one starts a new chat with them. -->
-      <div class="agent-picker" role="group" aria-label="Talk to">
-        <button type="button" [attr.aria-pressed]="agent() === 'alice'" [disabled]="sending()" (click)="setAgent('alice')">A.L.I.C.E.</button>
-        <!-- The number: cards in his nightly report still waiting for you (the "🧹 Daily inspection" chat). -->
-        <button type="button" [attr.aria-pressed]="agent() === 'dewey'" [disabled]="sending()" (click)="setAgent('dewey')"
-                [title]="deweyWaiting() ? deweyWaiting() + ' card(s) waiting in his Daily inspection chat' : ''">D.E.W.E.Y.@if (deweyWaiting()) { <span class="waiting">{{ deweyWaiting() }}</span>}</button>
-        <button type="button" [attr.aria-pressed]="agent() === 'claude'" [disabled]="sending()" (click)="setAgent('claude')">Claude</button>
-      </div>
-      <!-- The same controls for every agent, so the bar doesn't change when you switch. -->
-      <a routerLink="/memory">Memory</a>
-      <a routerLink="/journal">Journal</a>
-    </nav>
   </header>
 
+  <!-- stage: everything under the top bar (the picture, the messages and the message box).
+       class "start" = an empty chat: greeting and message box on the left, the picture on the right.
+       Once you're chatting: messages in the middle, the message box at the bottom, the picture faint behind them.
+       It's the same HTML both times (only chat.css differs), so the message box keeps your cursor. -->
+  <div class="stage" [class.start]="messages().length === 0">
+  <!-- This agent's picture (see .art in chat.css). It doesn't scroll; the messages scroll over it. -->
+  <div [class]="'art ' + agent()" aria-hidden="true"></div>
   <!-- The message list scrolls; column-reverse keeps the newest message in view. -->
-  <!-- stage: holds the picture behind the messages. The picture doesn't scroll; the messages scroll over it. -->
-  <div class="stage">
-  <!-- This chat's picture (alice / dewey / claude in chat.css). Full on an empty chat, faint once you're talking. -->
-  <div class="art" [class]="'art ' + agent()" [class.faded]="messages().length > 0" aria-hidden="true"></div>
   <main class="messages">
-    <div class="column" [class.empty]="messages().length === 0">
-      <!-- Welcome title, only on an empty chat (just decoration: disappears with the first message). -->
+    <div class="column">
+      <!-- The greeting, only on an empty chat. -->
       @if (messages().length === 0) {
-      <div class="welcome" [class]="agent()">
-        @if (agent() === 'dewey') {
-        <h2>D.E.W.E.Y.</h2>
-        <p>Data Entropy Warden, Efficiency Yield</p>
-        } @else if (agent() === 'claude') {
-        <h2>Claude</h2>
-        <p>Coding agent: reads, edits and runs A.L.I.C.E.'s code. Every edit and command asks you first.</p>
-        } @else {
-        <h2>A.L.I.C.E.</h2>
-        <p>Autonomous Layered Intelligence Coordination Engine</p>
+      <h1 class="greeting">
+        @for (line of greeting(); track $index) {
+        <span>{{ line }}</span>
         }
-      </div>
-      }
-      @if (temporary()) {
-      <p class="notice">
-        @switch (agent()) {
-        @case ('dewey') { Temporary chat: nothing here is saved. (He can't inspect here: his cards need a saved chat.) }
-        @case ('claude') { Temporary chat: this chat isn't saved, but Claude's changes to files are real. }
-        @default { Temporary chat: nothing here is saved, and A.L.I.C.E.'s memory won't change. }
-        }
-      </p>
+      </h1>
       }
       @for (msg of messages(); track $index) {
       @if (msg.role !== 'user') {
@@ -391,9 +380,9 @@
       }
     </div>
   </main>
-  </div>
 
-  <!-- Input bar pinned to the bottom. Enter sends, Shift+Enter adds a new line. -->
+  <!-- The message box, with files waiting above it and the temporary-chat note below it. -->
+  <div class="composer">
   <!-- Files waiting to be sent, each with a × to remove it. -->
   @if (pending().length || attachError()) {
   <div class="pending">
@@ -413,12 +402,13 @@
   </div>
   }
 
-  <!-- Drop files anywhere on the bar, paste a screenshot with Ctrl+V, or click +. -->
+  <!-- Enter sends, Shift+Enter adds a new line. Drop files on it, paste a screenshot with Ctrl+V, or click +. -->
   <form (ngSubmit)="send()" (dragover)="$event.preventDefault()" (drop)="onDrop($event)">
     <button type="button" class="attach" (click)="picker.click()" aria-label="Attach files" title="Attach files">+</button>
     <input #picker type="file" multiple hidden [accept]="acceptedFiles" (change)="onFilesPicked(picker)" />
+    <span class="divider" aria-hidden="true"></span>
     <textarea #messageBox rows="1"
-              [placeholder]="agent() === 'dewey' ? 'What needs organizing?' : agent() === 'claude' ? 'What should Claude work on?' : 'How may I assist you?'"
+              [placeholder]="'Message ' + agentName(agent())"
               [value]="draft()"
               (input)="draft.set($any($event.target).value)"
               (keydown)="onKeydown($event)"
@@ -430,6 +420,29 @@
     <button type="submit" [disabled]="!draft().trim() && pending().length === 0" aria-label="Send">Send</button>
     }
   </form>
+  @if (temporary()) {
+  <p class="notice">
+    @switch (agent()) {
+    @case ('dewey') { Temporary chat: nothing here is saved. (He can't inspect here: his cards need a saved chat.) }
+    @case ('claude') { Temporary chat: this chat isn't saved, but Claude's changes to files are real. }
+    @default { Temporary chat: nothing here is saved, and A.L.I.C.E.'s memory won't change. }
+    }
+  </p>
+  }
+  </div>
+
+  <!-- Who this agent is, only on an empty chat (the words are in ABOUT, in chat.ts). -->
+  @if (messages().length === 0) {
+  <div class="about">
+    <h2>{{ agentName(agent()) }} - {{ about().title }}</h2>
+    <ul>
+      @for (line of about().lines; track line) {
+      <li>{{ line }}</li>
+      }
+    </ul>
+  </div>
+  }
+  </div>
 </section>
 
 <!-- The full-screen image viewer, while an image is open. -->
