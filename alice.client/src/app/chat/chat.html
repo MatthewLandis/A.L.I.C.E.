@@ -18,7 +18,9 @@
       <!-- Who you're talking to. Picking the other one starts a new chat with them. -->
       <div class="agent-picker" role="group" aria-label="Talk to">
         <button type="button" [attr.aria-pressed]="agent() === 'alice'" [disabled]="sending()" (click)="setAgent('alice')">A.L.I.C.E.</button>
-        <button type="button" [attr.aria-pressed]="agent() === 'dewey'" [disabled]="sending()" (click)="setAgent('dewey')">D.E.W.E.Y.</button>
+        <!-- The number: cards in his nightly report still waiting for you (the "🧹 Daily inspection" chat). -->
+        <button type="button" [attr.aria-pressed]="agent() === 'dewey'" [disabled]="sending()" (click)="setAgent('dewey')"
+                [title]="deweyWaiting() ? deweyWaiting() + ' card(s) waiting in his Daily inspection chat' : ''">D.E.W.E.Y.@if (deweyWaiting()) { <span class="waiting">{{ deweyWaiting() }}</span>}</button>
         <button type="button" [attr.aria-pressed]="agent() === 'claude'" [disabled]="sending()" (click)="setAgent('claude')">Claude</button>
       </div>
       <!-- Chats with Claude: Plan first = Claude shows a plan to approve before it changes anything. -->
@@ -81,6 +83,10 @@
   </header>
 
   <!-- The message list scrolls; column-reverse keeps the newest message in view. -->
+  <!-- stage: holds the picture behind the messages. The picture doesn't scroll; the messages scroll over it. -->
+  <div class="stage">
+  <!-- This chat's picture (alice / dewey / claude in chat.css). Full on an empty chat, faint once you're talking. -->
+  <div class="art" [class]="'art ' + agent()" [class.faded]="messages().length > 0" aria-hidden="true"></div>
   <main class="messages">
     <div class="column" [class.empty]="messages().length === 0">
       <!-- Welcome title, only on an empty chat (just decoration: disappears with the first message). -->
@@ -222,7 +228,7 @@
           <strong>{{ f.title }}</strong>
           <p>{{ f.detail }}</p>
           <ul>
-            @for (item of f.items; track item.id) {
+            @for (item of f.items; track $index) {
             <li>{{ item.text || '(no name)' }}@if (item.newText) { → {{ item.newText }}}@if (item.size) { ({{ item.size }})}</li>
             }
           </ul>
@@ -232,18 +238,45 @@
           <button type="button" (click)="copyCommand(f)">{{ copiedCommand() === f.id ? 'Copied ✓' : '⧉ Copy commands' }}</button>
           }
           @if (f.state === 'open') {
-          @if (f.action === 'merge_facts') {
+          @let busy = f.working || sending();
+          @switch (f.action) {
+          @case ('merge_facts') {
           <textarea #merged rows="2" [value]="f.suggestion ?? ''" aria-label="The combined fact"></textarea>
-          <button type="button" class="primary" [disabled]="f.working || sending()" (click)="answerFinding(replyIndex, f, true, merged.value)">Combine</button>
-          } @else {
-          <button type="button" class="primary" [disabled]="f.working || sending()" (click)="answerFinding(replyIndex, f, true)">
+          <button type="button" class="primary" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, merged.value)">Combine</button>
+          }
+          @case ('resolve_conflict') {
+          <!-- Two facts that may not both be true: keep one, or combine them (edit the text first). -->
+          <textarea #combined rows="2" [value]="f.suggestion ?? ''" aria-label="The combined fact"></textarea>
+          <button type="button" class="primary" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, undefined, 'keep_first')">Keep the first</button>
+          <button type="button" class="primary" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, undefined, 'keep_second')">Keep the second</button>
+          <button type="button" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, combined.value, 'combine')">Combine</button>
+          }
+          @case ('review_fact') {
+          <!-- A fact that may be out of date: still true, edit it (change the text, then Save), or delete it. -->
+          <textarea #edited rows="2" [value]="f.suggestion ?? ''" aria-label="The fact"></textarea>
+          <button type="button" class="primary" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, undefined, 'confirm')">Still true</button>
+          <button type="button" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, edited.value, 'edit')">Save edit</button>
+          <button type="button" class="deny" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, undefined, 'delete')">Delete</button>
+          }
+          @case ('open_chat') {
+          <button type="button" class="primary" [disabled]="sending()" (click)="openFromCard(f.items[0].id)">Open chat</button>
+          }
+          @case ('note') {
+          }
+          @default {
+          <button type="button" class="primary" [disabled]="busy" (click)="answerFinding(replyIndex, f, true)">
             {{ f.action === 'delete_facts' ? 'Delete copies' : f.action === 'delete_chats' ? 'Delete chats'
                : f.action === 'check_removed' ? 'Done, check it' : 'Rename' }}
           </button>
           }
-          <button type="button" [disabled]="f.working || sending()" (click)="answerFinding(replyIndex, f, false)">Skip</button>
+          }
+          <!-- Skip = "not a problem": he won't show this card again (unless what it's about changes). -->
+          <button type="button" [disabled]="busy" (click)="answerFinding(replyIndex, f, false)"
+                  title="Not a problem: D.E.W.E.Y. won't show this again">
+            {{ f.action === 'open_chat' || f.action === 'note' ? 'Dismiss' : 'Skip' }}
+          </button>
           } @else {
-          <small>{{ f.state === 'done' ? '✔ ' + f.result : 'Skipped' }}</small>
+          <small>{{ f.state === 'done' ? '✔ ' + f.result : 'Skipped: he won\'t show this again' }}</small>
           }
           @if (f.error) {
           <p class="finding-error" role="alert">{{ f.error }}</p>
@@ -397,6 +430,7 @@
       }
     </div>
   </main>
+  </div>
 
   <!-- Input bar pinned to the bottom. Enter sends, Shift+Enter adds a new line. -->
   <!-- Files waiting to be sent, each with a × to remove it. -->

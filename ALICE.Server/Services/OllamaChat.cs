@@ -154,6 +154,26 @@ public partial class OllamaChat(HttpClient http, OllamaSettings settings)
         }
     }
 
+    // One short answer that must match `schema` (Ollama's "format": it can't write anything else), from
+    // `model`. Not streamed. Used for D.E.W.E.Y.'s yes/no question about two facts.
+    public async Task<JsonNode?> AskJson(string model, string system, string user, JsonObject schema,
+        CancellationToken cancel = default)
+    {
+        var body = new JsonObject
+        {
+            ["model"] = model,
+            ["messages"] = new JsonArray(Message("system", system), Message("user", user)),
+            ["stream"] = false,
+            ["format"] = schema,
+            ["options"] = new JsonObject { ["num_ctx"] = 2048, ["temperature"] = 0 },
+        };
+        using var response = await http.PostAsync(settings.Url.TrimEnd('/') + "/api/chat",
+            new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), cancel);
+        response.EnsureSuccessStatusCode();
+        string content = JsonNode.Parse(await response.Content.ReadAsStringAsync(cancel))?["message"]?["content"]?.GetValue<string>() ?? "";
+        return JsonNode.Parse(VisibleText(content, final: true));
+    }
+
     // The models in Ollama (GET /api/tags): name, size in bytes, and digest (two names with the same digest are
     // the same model, stored once). Used by D.E.W.E.Y.'s disk check.
     public async Task<List<OllamaModel>> ListModels(CancellationToken cancel = default)

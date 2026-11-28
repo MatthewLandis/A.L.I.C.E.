@@ -67,6 +67,7 @@ export class Chat {
     inject(DestroyRef).onDestroy(() => clearInterval(this.ticker)); // stop the timer if the page goes away
     this.loadConversations();
     this.loadVoiceCounts();
+    this.loadDeweyWaiting();
     // Search: switchMap drops an older search's answer if you've typed more since.
     this.searches
       .pipe(debounceTime(250), switchMap((query) => this.chat.getConversations(query)), takeUntilDestroyed())
@@ -124,17 +125,36 @@ export class Chat {
     }, isNewChat);
   }
 
-  // Approve or Skip one of his cards. text: the merged fact as you edited it (merge cards only).
-  answerFinding(index: number, finding: Finding, approve: boolean, text?: string) {
+  // Approve or Skip one of his cards. Skip also means "not a problem, don't show this again".
+  // text: the fact as you edited it. choice: which button, on cards with several.
+  answerFinding(index: number, finding: Finding, approve: boolean, text?: string, choice?: string) {
     const msg = this.messages()[index];
     if (msg?.id === undefined || finding.state !== 'open' || finding.working) return;
     this.setFinding(index, { ...finding, working: true, error: undefined });
-    this.chat.answerFinding(msg.id, finding.id, approve, text).subscribe({
-      next: (now) => this.setFinding(index, now),
+    this.chat.answerFinding(msg.id, finding.id, approve, text, choice).subscribe({
+      next: (now) => {
+        this.setFinding(index, now);
+        this.loadDeweyWaiting(); // one fewer card waiting
+      },
       error: (err) => this.setFinding(index, {
         ...finding, working: false,
         error: typeof err?.error === 'string' ? err.error : "Couldn't do that. Please try again.",
       }),
+    });
+  }
+
+  // "Open chat" on a reminder card (e.g. a Claude task that stopped): shows that chat.
+  openFromCard(conversationId: number) {
+    if (this.sending()) return;
+    this.openChat(conversationId);
+  }
+
+  // The marker on the D.E.W.E.Y. button: cards in his latest daily report that wait for an answer.
+  readonly deweyWaiting = signal(0);
+  loadDeweyWaiting() {
+    this.chat.getDeweyWaiting().subscribe({
+      next: ({ waiting }) => this.deweyWaiting.set(waiting),
+      error: (err) => console.log(err), // the marker just stays as it was
     });
   }
 

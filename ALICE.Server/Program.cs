@@ -47,8 +47,14 @@ builder.Services.AddScoped(sp => new DeweyChat(
 builder.Services.AddScoped(sp => new DeweyDiskCheck(
     sp.GetRequiredService<OllamaChat>(), ollamaSettings, deweySettings,
     Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "..", "training"))));
+// His model's one judgment: can two facts both be true? (DeweyJudge)
+builder.Services.AddScoped<DeweyJudge>();
 builder.Services.AddScoped(sp => new DeweyInspector(
-    sp.GetRequiredService<AliceDbContext>(), sp.GetRequiredService<DeweyDiskCheck>()));
+    sp.GetRequiredService<AliceDbContext>(), sp.GetRequiredService<DeweyDiskCheck>(),
+    sp.GetRequiredService<DeweyJudge>().Conflicts));
+// His nightly inspection, run by JournalJob (Brain/Journal/DailyJournal.cs) once a day.
+builder.Services.AddScoped(sp => new DeweyNightly(
+    sp.GetRequiredService<AliceDbContext>(), sp.GetRequiredService<DeweyInspector>(), TimeZoneInfo.Local));
 builder.Services.AddScoped(sp => new DeweyFixes(
     sp.GetRequiredService<AliceDbContext>(), sp.GetRequiredService<MemoryService>(), sp.GetRequiredService<DeweyDiskCheck>()));
 

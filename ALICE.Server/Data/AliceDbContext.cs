@@ -16,6 +16,7 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
     public DbSet<Disagreement> Disagreements => Set<Disagreement>();
     public DbSet<Reflection> Reflections => Set<Reflection>();
     public DbSet<VoiceMark> VoiceMarks => Set<VoiceMark>();
+    public DbSet<DeweyDismissal> DeweyDismissals => Set<DeweyDismissal>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -41,6 +42,9 @@ public class AliceDbContext(DbContextOptions<AliceDbContext> options) : DbContex
             .WithMany()
             .HasForeignKey(m => m.MessageId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        // D.E.W.E.Y.'s dismissed cards: each one once.
+        modelBuilder.Entity<DeweyDismissal>().HasIndex(d => d.Key).IsUnique();
 
         // Your 👍 / ✏️ on a reply: one per reply, deleted with it (Edit / Regenerate, deleting the chat).
         modelBuilder.Entity<VoiceMark>()

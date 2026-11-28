@@ -28,8 +28,9 @@ export interface ChatMessage {
 export interface Finding {
   id: string;
   kind: 'duplicate_facts' | 'similar_facts' | 'unanswered_chats' | 'duplicate_titles' | 'untitled_chats'
-    | 'unused_models' | 'old_training_files';
-  action: 'delete_facts' | 'merge_facts' | 'delete_chats' | 'rename_chats' | 'check_removed';
+    | 'unused_models' | 'old_training_files' | 'conflicting_facts' | 'stale_facts' | 'unfinished_tasks' | 'journal_questions';
+  action: 'delete_facts' | 'merge_facts' | 'delete_chats' | 'rename_chats' | 'check_removed'
+    | 'resolve_conflict' | 'review_fact' | 'open_chat' | 'note';
   title: string;
   detail: string;
   items: FindingItem[];

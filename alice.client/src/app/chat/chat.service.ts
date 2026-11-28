@@ -69,8 +69,14 @@ export class ChatService {
   }
 
   // Approve (or Skip) one of D.E.W.E.Y.'s cards. text: the merged fact as you edited it. Returns the card as it is now.
-  answerFinding(messageId: number, findingId: string, approve: boolean, text?: string): Observable<Finding> {
-    return this.http.post<Finding>(`/api/dewey/findings/${messageId}/${findingId}`, { approve, text });
+  // choice: which button, on cards with several (keep_first / keep_second / combine, confirm / edit / delete).
+  answerFinding(messageId: number, findingId: string, approve: boolean, text?: string, choice?: string): Observable<Finding> {
+    return this.http.post<Finding>(`/api/dewey/findings/${messageId}/${findingId}`, { approve, text, choice });
+  }
+
+  // How many cards in D.E.W.E.Y.'s latest daily report wait for an answer (the marker on his button).
+  getDeweyWaiting(): Observable<{ chatId: number | null; waiting: number }> {
+    return waitForServer(this.http.get<{ chatId: number | null; waiting: number }>('/api/dewey/waiting'));
   }
 
   // Undo one Claude task's file changes.

@@ -39,11 +39,17 @@ class FakeChatService {
     this.answers.push({ id, approve, allEditsToFile, feedback });
     return of(undefined);
   }
-  findingAnswers: { messageId: number; findingId: string; approve: boolean; text?: string }[] = [];
+  findingAnswers: { messageId: number; findingId: string; approve: boolean; text?: string; choice?: string }[] = [];
   findingReply: Observable<Finding> | null = null; // null = answer with the card marked done
-  answerFinding(messageId: number, findingId: string, approve: boolean, text?: string) {
-    this.findingAnswers.push({ messageId, findingId, approve, text });
+  answerFinding(messageId: number, findingId: string, approve: boolean, text?: string, choice?: string) {
+    this.findingAnswers.push({ messageId, findingId, approve, text, ...(choice ? { choice } : {}) });
     return this.findingReply ?? of({ ...FINDING, id: findingId, state: approve ? 'done' : 'skipped', result: approve ? 'Merged.' : null } as Finding);
+  }
+  deweyWaiting = 0;
+  waitingLoads = 0;
+  getDeweyWaiting() {
+    this.waitingLoads++;
+    return of({ chatId: this.deweyWaiting ? 50 : null, waiting: this.deweyWaiting });
   }
   undos: string[] = [];
   undoAnswer: Observable<UndoResult> = of({ restored: ['chat.css'], removed: [], skipped: [], note: '*↩ undone: restored chat.css.*' });
@@ -228,6 +234,47 @@ describe('Chat', () => {
     ];
     const chat = create();
     expect(chat.messages()[1].findings![0].state).toBe('skipped');
+  });
+
+  it('D.E.W.E.Y.: conflict and out-of-date cards send which button you chose', () => {
+    const chat = create();
+    chat.setAgent('dewey');
+    chat.inspect();
+    fake.streams[0].next({ type: 'finding', ...FINDING, id: 'f1', action: 'resolve_conflict', kind: 'conflicting_facts' });
+    fake.streams[0].next({ type: 'finding', ...FINDING, id: 'f2', action: 'review_fact', kind: 'stale_facts' });
+    fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'CLUTTER!', imageUrl: null, aliceMessageId: 21 });
+    fake.streams[0].complete();
+    const [conflict, stale] = chat.messages()[1].findings!;
+
+    chat.answerFinding(1, conflict, true, undefined, 'keep_second');
+    chat.answerFinding(1, stale, true, 'User plays piano', 'edit');
+
+    expect(fake.findingAnswers).toEqual([
+      { messageId: 21, findingId: 'f1', approve: true, text: undefined, choice: 'keep_second' },
+      { messageId: 21, findingId: 'f2', approve: true, text: 'User plays piano', choice: 'edit' },
+    ]);
+  });
+
+  it('D.E.W.E.Y.: "Open chat" on a reminder card opens that chat', () => {
+    fake.storedMessages = [{ id: 1, role: 'user', text: 'Add a Clear button', createdAt: '2026-11-16T10:00:00Z', imageUrl: null }];
+    const chat = create();
+    chat.openFromCard(114);
+    expect(chat.conversationId()).toBe(114);
+  });
+
+  it('D.E.W.E.Y.: his button shows how many nightly cards are waiting, and updates after an answer', () => {
+    fake.deweyWaiting = 3;
+    const chat = create();
+    expect(chat.deweyWaiting()).toBe(3);
+
+    chat.setAgent('dewey');
+    chat.inspect();
+    fake.streams[0].next({ type: 'finding', ...FINDING });
+    fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'CLUTTER!', imageUrl: null, aliceMessageId: 21 });
+    fake.streams[0].complete();
+    fake.deweyWaiting = 2;
+    chat.answerFinding(1, chat.messages()[1].findings![0], false);
+    expect(chat.deweyWaiting()).toBe(2);
   });
 
   it('D.E.W.E.Y.: ↻ on an inspection inspects again', () => {

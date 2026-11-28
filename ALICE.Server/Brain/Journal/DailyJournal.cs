@@ -231,6 +231,18 @@ public class JournalJob(IServiceScopeFactory scopes, ILogger<JournalJob> logger)
                 {
                     logger.LogWarning(ex, "Writing the journal or weekly reflection failed; will try again later.");
                 }
+                // D.E.W.E.Y.'s nightly inspection (once a day, after the journal; only when there's something new).
+                try
+                {
+                    using IServiceScope scope = scopes.CreateScope();
+                    var nightly = scope.ServiceProvider.GetRequiredService<DeweyNightly>();
+                    if (await nightly.RunIfDue(DateTime.UtcNow, stoppingToken) is { } report)
+                        logger.LogInformation("D.E.W.E.Y.'s nightly inspection left a report (message {Id}).", report.Id);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "D.E.W.E.Y.'s nightly inspection failed; will try again later.");
+                }
                 await Task.Delay(Every, stoppingToken);
             }
         }
