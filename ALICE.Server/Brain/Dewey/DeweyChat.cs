@@ -40,12 +40,14 @@ public class DeweyChat(AliceDbContext db, OllamaChat ollama, DeweySettings setti
     public const string StoppedMark = "*(stopped)*";
 
     // Stop (cancel) at any point gives back what he'd said so far, marked "(stopped)".
-    public async Task<DeweyReply> Answer(int conversationId, Func<string, Task>? onDelta, CancellationToken cancel)
+    // inspection: what his inspection found (DeweyInspector.Summary), for him to comment on; null = a normal message.
+    public async Task<DeweyReply> Answer(int conversationId, Func<string, Task>? onDelta, CancellationToken cancel,
+        string? inspection = null)
     {
         var shown = new System.Text.StringBuilder();   // what you've seen so far (kept if you press Stop)
         try
         {
-            return await Ask(conversationId, shown, onDelta, cancel);
+            return await Ask(conversationId, shown, onDelta, cancel, inspection);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -55,7 +57,7 @@ public class DeweyChat(AliceDbContext db, OllamaChat ollama, DeweySettings setti
     }
 
     private async Task<DeweyReply> Ask(int conversationId, System.Text.StringBuilder shown, Func<string, Task>? onDelta,
-        CancellationToken cancel)
+        CancellationToken cancel, string? inspection)
     {
         // dewey.md: his personality goes in the instructions; its "## How you sound" exchanges are sent as a short
         // practice conversation instead (like ALICE's), because a model copies its own earlier replies far more
@@ -90,6 +92,10 @@ public class DeweyChat(AliceDbContext db, OllamaChat ollama, DeweySettings setti
             string text = m.Text + string.Concat(m.Files.Select(f => $"\n[Attached: {f}. You can't open files yet.]"));
             messages.Add(OllamaChat.Message(m.Role == "user" ? "user" : "assistant", text.Trim()));
         }
+        // The 🧹 Inspect button: the result goes with your message (only this once; the cards keep the details).
+        if (inspection is not null && messages[^1]["role"]?.GetValue<string>() == "user")
+            messages[^1]["content"] = messages[^1]["content"]!.GetValue<string>() + "\n\n<reference_data>\n" +
+                ReferenceData.Clean(inspection) + "\n</reference_data>\nReact to this inspection in two or three sentences.";
 
         // His model sometimes goes on past its reply: an afterthought after two empty lines ("Okay.", "I hope you
         // enjoyed these examples…"), or a <think> on a new line (a second reply of his own). Ollama stops at the

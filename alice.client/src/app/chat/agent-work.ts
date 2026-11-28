@@ -3,7 +3,7 @@ import { AgentEvent, Approval, ChatMessage, StreamEvent, ToolUse, UndoFile, Work
 // Turns Claude's events into what the chat shows. Plain functions (no Angular), so they're easy to test,
 // and the same code is used for live events AND for reopened chats (which replay the saved events).
 
-const AGENT_EVENTS = new Set(['progress', 'narration', 'checklist', 'file_change', 'approval', 'approval_done', 'undo_available', 'undone', 'second_opinion', 'tool_use']);
+const AGENT_EVENTS = new Set(['progress', 'narration', 'checklist', 'file_change', 'approval', 'approval_done', 'undo_available', 'undone', 'second_opinion', 'tool_use', 'finding']);
 
 export function isAgentEvent(event: StreamEvent): event is AgentEvent {
   return AGENT_EVENTS.has(event.type);
@@ -37,6 +37,11 @@ export function applyAgentEvent(msg: ChatMessage, event: AgentEvent): ChatMessag
       return { ...msg, secondOpinion: { verdict: event.verdict, note: event.note, points: event.points ?? [] } };
     case 'tool_use':
       return { ...msg, tools: [...(msg.tools ?? []), { tool: event.tool, label: event.label, detail: event.detail }] };
+    case 'finding': {
+      // D.E.W.E.Y.'s card (as found, or as answered in a reopened chat).
+      const { type, ...finding } = event;
+      return { ...msg, findings: [...(msg.findings ?? []).filter((f) => f.id !== finding.id), finding] };
+    }
   }
 }
 

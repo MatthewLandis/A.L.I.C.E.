@@ -42,6 +42,9 @@ builder.Services.AddScoped(sp => new DeweyChat(
     sp.GetRequiredService<OllamaChat>(),
     deweySettings,
     Path.Combine(builder.Environment.ContentRootPath, "Brain", "Dewey", "dewey.md")));
+// His inspection (finds things, changes nothing) and the code that applies a card you approve.
+builder.Services.AddScoped<DeweyInspector>();
+builder.Services.AddScoped<DeweyFixes>();
 
 // ALICE's helpers. "Scoped" = a fresh one for every request (they keep per-request totals and notes).
 builder.Services.AddScoped<OpenAIService>();

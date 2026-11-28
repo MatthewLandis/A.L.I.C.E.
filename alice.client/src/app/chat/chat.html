@@ -17,8 +17,8 @@
     <nav>
       <!-- Who you're talking to. Picking the other one starts a new chat with them. -->
       <div class="agent-picker" role="group" aria-label="Talk to">
-        <button type="button" [attr.aria-pressed]="agent() === 'alice'" [disabled]="sending()" (click)="setAgent('alice')">ALICE</button>
-        <button type="button" [attr.aria-pressed]="agent() === 'dewey'" [disabled]="sending()" (click)="setAgent('dewey')">DEWEY</button>
+        <button type="button" [attr.aria-pressed]="agent() === 'alice'" [disabled]="sending()" (click)="setAgent('alice')">A.L.I.C.E.</button>
+        <button type="button" [attr.aria-pressed]="agent() === 'dewey'" [disabled]="sending()" (click)="setAgent('dewey')">D.E.W.E.Y.</button>
         <button type="button" [attr.aria-pressed]="agent() === 'claude'" [disabled]="sending()" (click)="setAgent('claude')">Claude</button>
       </div>
       <!-- Chats with Claude: Plan first = Claude shows a plan to approve before it changes anything. -->
@@ -28,14 +28,19 @@
         Plan first
       </label>
       }
-      <!-- Temporary chats and Claude's second opinion are ALICE's features: only her chats show them. -->
+      <!-- Chats with D.E.W.E.Y.: he inspects A.L.I.C.E.'s memory and the chats, and shows what he found as cards. -->
+      @if (agent() === 'dewey') {
+      <button type="button" class="inspect" [disabled]="sending()" (click)="inspect()"
+              title="D.E.W.E.Y. looks for duplicate facts and messy chats. Nothing changes until you approve a card.">🧹 Inspect</button>
+      }
+      <!-- Temporary chats and Claude's second opinion are A.L.I.C.E.'s features: only her chats show them. -->
       @if (agent() === 'alice') {
       <label class="toggle">
         <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
         Temporary chat
       </label>
-      <!-- Claude's second opinion: Off (default), Auto (ALICE asks Claude when it matters), Always. -->
-      <label class="opinion-mode" title="Claude's second opinion on ALICE's answers (not coding)">
+      <!-- Claude's second opinion: Off (default), Auto (A.L.I.C.E. asks Claude when it matters), Always. -->
+      <label class="opinion-mode" title="Claude's second opinion on A.L.I.C.E.'s answers (not coding)">
         Claude
         <select [value]="secondOpinion()" (change)="setSecondOpinion($any($event.target).value)"
                 aria-label="Claude's second opinion">
@@ -86,7 +91,7 @@
         <p>Data Entropy Warden, Efficiency Yield</p>
         } @else if (agent() === 'claude') {
         <h2>Claude</h2>
-        <p>Coding agent: reads, edits and runs ALICE's code. Every edit and command asks you first.</p>
+        <p>Coding agent: reads, edits and runs A.L.I.C.E.'s code. Every edit and command asks you first.</p>
         } @else {
         <h2>A.L.I.C.E.</h2>
         <p>Autonomous Layered Intelligence Coordination Engine</p>
@@ -94,16 +99,16 @@
       </div>
       }
       @if (temporary()) {
-      <p class="notice">Temporary chat: nothing here is saved, and ALICE's memory won't change.</p>
+      <p class="notice">Temporary chat: nothing here is saved, and A.L.I.C.E.'s memory won't change.</p>
       }
       @for (msg of messages(); track $index) {
       @if (msg.role !== 'user') {
-      <!-- A reply: ALICE's, or DEWEY's / Claude's (class "dewey" / "claude", with the name above it). -->
+      <!-- A reply: A.L.I.C.E.'s, or D.E.W.E.Y.'s / Claude's (class "dewey" / "claude", with the name above it). -->
       <article class="reply" [class.dewey]="msg.role === 'dewey'" [class.claude]="msg.role === 'claude'">
         @if (msg.role !== 'alice') {
         <small class="speaker">{{ agentName(msg.role) }}</small>
         }
-        <!-- Tool trace: what ALICE used for this reply ("Web search ×2 · Read file ×3"), live and after reload.
+        <!-- Tool trace: what A.L.I.C.E. used for this reply ("Web search ×2 · Read file ×3"), live and after reload.
              Click it to see each use in order. -->
         @if (msg.tools?.length) {
         <details class="tool-trace">
@@ -115,7 +120,7 @@
           </ol>
         </details>
         }
-        <!-- Claude's work (only when ALICE used Claude). Plain HTML on purpose: style it in chat.css. -->
+        <!-- Claude's work (only when A.L.I.C.E. used Claude). Plain HTML on purpose: style it in chat.css. -->
         @if (msg.checklist?.length) {
         <ul class="checklist">
           @for (item of msg.checklist; track $index) {
@@ -200,7 +205,7 @@
         }
         }
         @if (!msg.text && sending() && $last) {
-        <!-- Waiting for ALICE's first words: a spinner instead of an empty reply. -->
+        <!-- Waiting for A.L.I.C.E.'s first words: a spinner instead of an empty reply. -->
         <div class="thinking" role="status">
           <span class="spinner" aria-hidden="true"></span>
           {{ msg.work?.length ? 'Working…' : 'Thinking…' }}
@@ -209,8 +214,38 @@
         } @else {
         <div class="alice" [innerHTML]="msg.text | markdown" copyButtons></div>
         }
-        <!-- Claude's second opinion: shown when Claude added something to ALICE's answer or disagreed.
-             It arrives before ALICE writes her answer, so it waits until she has finished: Claude adds to her reply. -->
+        <!-- D.E.W.E.Y.'s inspection cards: what he found, and Approve / Skip. Nothing changes until you approve.
+             Merge cards let you edit the combined fact first. Plain HTML on purpose: style it in chat.css. -->
+        @let replyIndex = $index;
+        @for (f of msg.findings; track f.id) {
+        <div class="finding" [class]="f.state">
+          <strong>{{ f.title }}</strong>
+          <p>{{ f.detail }}</p>
+          <ul>
+            @for (item of f.items; track item.id) {
+            <li>{{ item.text || '(no name)' }}@if (item.newText) { → {{ item.newText }}}</li>
+            }
+          </ul>
+          @if (f.state === 'open') {
+          @if (f.action === 'merge_facts') {
+          <textarea #merged rows="2" [value]="f.suggestion ?? ''" aria-label="The combined fact"></textarea>
+          <button type="button" class="primary" [disabled]="f.working || sending()" (click)="answerFinding(replyIndex, f, true, merged.value)">Combine</button>
+          } @else {
+          <button type="button" class="primary" [disabled]="f.working || sending()" (click)="answerFinding(replyIndex, f, true)">
+            {{ f.action === 'delete_facts' ? 'Delete copies' : f.action === 'delete_chats' ? 'Delete chats' : 'Rename' }}
+          </button>
+          }
+          <button type="button" [disabled]="f.working || sending()" (click)="answerFinding(replyIndex, f, false)">Skip</button>
+          } @else {
+          <small>{{ f.state === 'done' ? '✔ ' + f.result : 'Skipped' }}</small>
+          }
+          @if (f.error) {
+          <p class="finding-error" role="alert">{{ f.error }}</p>
+          }
+        </div>
+        }
+        <!-- Claude's second opinion: shown when Claude added something to A.L.I.C.E.'s answer or disagreed.
+             It arrives before A.L.I.C.E. writes her answer, so it waits until she has finished: Claude adds to her reply. -->
         @if (msg.secondOpinion && !(sending() && $last)) {
         @let op = msg.secondOpinion;
         <aside class="second-opinion" [class.disagree]="op.verdict === 'disagree'">
@@ -261,7 +296,7 @@
         @if (msg.imageUrl) {
         <!-- Click to see it full screen, with Copy and Save. -->
         <button type="button" class="image-button" (click)="viewImage(msg.imageUrl)" title="View full size">
-          <img [src]="msg.imageUrl" alt="Image created by ALICE" />
+          <img [src]="msg.imageUrl" alt="Image created by A.L.I.C.E." />
         </button>
         }
         @if (rewriting() === $index) {
@@ -327,7 +362,7 @@
           <textarea [value]="editDraft()" (input)="editDraft.set($any($event.target).value)"
                     (keydown)="onEditKeydown($event)" aria-label="Edit your message"></textarea>
           @if (messagesAfter($index) > 0) {
-          <small>Sending removes the {{ messagesAfter($index) }} message{{ messagesAfter($index) === 1 ? '' : 's' }} after this one, and ALICE answers again.</small>
+          <small>Sending removes the {{ messagesAfter($index) }} message{{ messagesAfter($index) === 1 ? '' : 's' }} after this one, and A.L.I.C.E. answers again.</small>
           }
           <div class="message-actions">
             <button type="button" (click)="cancelEdit()">Cancel</button>
@@ -341,7 +376,7 @@
         @if (msg.imageUrl) {
         <!-- Click to see it full screen, with Copy and Save. -->
         <button type="button" class="image-button" (click)="viewImage(msg.imageUrl)" title="View full size">
-          <img [src]="msg.imageUrl" alt="Image created by ALICE" />
+          <img [src]="msg.imageUrl" alt="Image created by A.L.I.C.E." />
         </button>
         }
         <div class="message-actions">
@@ -387,7 +422,7 @@
               (input)="draft.set($any($event.target).value)"
               (keydown)="onKeydown($event)"
               (paste)="onPaste($event)"></textarea>
-    <!-- While ALICE is replying, Send becomes Stop (Esc does the same). -->
+    <!-- While A.L.I.C.E. is replying, Send becomes Stop (Esc does the same). -->
     @if (sending()) {
     <button type="button" class="stop" (click)="stop()" aria-label="Stop" title="Stop (Esc)">Stop</button>
     } @else {

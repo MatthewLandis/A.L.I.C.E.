@@ -21,6 +21,29 @@ export interface ChatMessage {
   undo?: UndoState;            // set when Claude changed files: the Undo button under the reply
   secondOpinion?: SecondOpinion; // Claude's "Claude adds…" card (when Claude added something or disagreed)
   tools?: ToolUse[];           // every tool ALICE used for this reply, in order (the tool trace)
+  findings?: Finding[];        // D.E.W.E.Y.'s inspection cards (🧹 Inspect)
+}
+
+// One thing D.E.W.E.Y.'s inspection found: a card with Approve / Skip. Nothing changes until you approve.
+export interface Finding {
+  id: string;
+  kind: 'duplicate_facts' | 'similar_facts' | 'unanswered_chats' | 'duplicate_titles' | 'untitled_chats';
+  action: 'delete_facts' | 'merge_facts' | 'delete_chats' | 'rename_chats';
+  title: string;
+  detail: string;
+  items: FindingItem[];
+  suggestion?: string | null;      // merge cards: the combined fact (you can edit it first)
+  state: 'open' | 'done' | 'skipped';
+  result?: string | null;          // what happened when you approved it
+  error?: string;                  // shown on the card when approving failed (not saved)
+  working?: boolean;               // waiting for the server
+}
+
+// A fact or chat on a card: its id, its text (or title), and its new title for renames.
+export interface FindingItem {
+  id: number;
+  text: string;
+  newText?: string | null;
 }
 
 // Your mark on one of her replies (stage 2 training): 👍 "sounds like her", or ✏️ how she should have said it.
@@ -131,6 +154,7 @@ export interface ChatRequest {
   history?: { role: ChatMessage['role']; text: string }[]; // only for temporary chats
   agent?: Agent; // who a NEW chat is with (the server ignores it for existing chats)
   planFirst?: boolean; // chats with Claude: Claude shows a plan to approve before changing anything
+  inspect?: boolean;   // chats with D.E.W.E.Y.: run his inspection (🧹 Inspect)
   attachments?: { name: string; contentType: string; base64: string }[];
   answerAgainFrom?: number; // Edit / Regenerate: answer this saved message again (everything after it is removed)
   secondOpinion?: SecondOpinionMode; // Claude's second opinion (the server treats a missing value as 'off')
@@ -156,7 +180,8 @@ export type AgentEvent =
   | { type: 'undo_available'; id: string; files: UndoFile[] } // Claude changed files: Undo is possible
   | { type: 'undone'; id: string }                            // saved after you clicked Undo
   | ({ type: 'second_opinion' } & SecondOpinion)              // Claude added something to ALICE's answer, or disagreed
-  | ({ type: 'tool_use' } & ToolUse);                         // ALICE used a tool (web search, memory, files…)
+  | ({ type: 'tool_use' } & ToolUse)                          // ALICE used a tool (web search, memory, files…)
+  | ({ type: 'finding' } & Finding);                          // D.E.W.E.Y.'s inspection found something
 
 // One past chat, for the "past chats" list.
 export interface ConversationInfo {

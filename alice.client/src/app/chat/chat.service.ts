@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, retry, throwError, timer } from 'rxjs';
-import { ChatRequest, ChatResponse, ConversationInfo, StoredMessage, StreamEvent, UndoResult, VoiceCounts, VoiceMark } from '../interfaces/interfaces';
+import { ChatRequest, ChatResponse, ConversationInfo, Finding, StoredMessage, StreamEvent, UndoResult, VoiceCounts, VoiceMark } from '../interfaces/interfaces';
 
 // When the app starts, the page can load before the .NET server is listening. The dev proxy then
 // answers with an error (or nothing). Keep trying every 2 seconds for up to 30 seconds, so the
@@ -66,6 +66,11 @@ export class ChatService {
   // feedback: on a plan card, the changes you'd like (sent with approve = false).
   answerApproval(id: string, approve: boolean, allEditsToFile = false, feedback?: string): Observable<void> {
     return this.http.post<void>(`/api/agent/approvals/${id}`, { approve, allEditsToFile, feedback });
+  }
+
+  // Approve (or Skip) one of D.E.W.E.Y.'s cards. text: the merged fact as you edited it. Returns the card as it is now.
+  answerFinding(messageId: number, findingId: string, approve: boolean, text?: string): Observable<Finding> {
+    return this.http.post<Finding>(`/api/dewey/findings/${messageId}/${findingId}`, { approve, text });
   }
 
   // Undo one Claude task's file changes.

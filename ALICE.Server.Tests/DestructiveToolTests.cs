@@ -9,7 +9,7 @@ public class DestructiveToolTests
     public void Forget_shows_the_fact_it_would_remove()
     {
         var card = ChatPipeline.DestructiveCard("forget_memory", Test.Args("""{"id":1,"erase":false}"""), "User's dog is named Biscuit");
-        Assert.Equal("Let ALICE forget this memory?", card?.Title);
+        Assert.Equal("Let A.L.I.C.E. forget this memory?", card?.Title);
         Assert.Contains("User's dog is named Biscuit", card?.Detail);
         Assert.Contains("can't be undone", card?.Detail);
     }
@@ -18,7 +18,7 @@ public class DestructiveToolTests
     public void Erase_everywhere_says_your_messages_change_too()
     {
         var card = ChatPipeline.DestructiveCard("forget_memory", Test.Args("""{"id":1,"erase":true}"""), "User's locker code is 4321");
-        Assert.Equal("Let ALICE erase this memory everywhere?", card?.Title);
+        Assert.Equal("Let A.L.I.C.E. erase this memory everywhere?", card?.Title);
         Assert.Contains("past messages and summaries", card?.Detail);
     }
 
@@ -26,7 +26,7 @@ public class DestructiveToolTests
     public void Erasing_history_shows_what_would_be_erased()
     {
         var card = ChatPipeline.DestructiveCard("erase_history", Test.Args("""{"information":"the user's address"}"""), null);
-        Assert.Equal("Let ALICE erase this from your chat history?", card?.Title);
+        Assert.Equal("Let A.L.I.C.E. erase this from your chat history?", card?.Title);
         Assert.Contains("the user's address", card?.Detail);
     }
 

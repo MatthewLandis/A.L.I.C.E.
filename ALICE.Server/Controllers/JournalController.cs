@@ -46,7 +46,7 @@ public class JournalController(AliceDbContext db, DailyJournal journal, OpenAISe
     {
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
         if (day >= today)
-            return BadRequest("That day isn't over yet; ALICE writes about a day once it's finished.");
+            return BadRequest("That day isn't over yet; A.L.I.C.E. writes about a day once it's finished.");
 
         JournalEntry? entry = await journal.Write(day, replace: true, cancel);
         ai.LogUsage(ai.EstimateCost(0, 0));

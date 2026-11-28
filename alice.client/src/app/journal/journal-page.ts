@@ -60,7 +60,7 @@ export class JournalPage {
   // Undo the change she made to self.md in this reflection (only offered while it's still the current self.md).
   undo(r: Reflection) {
     if (r.previousVersionId === null) return;
-    if (!confirm('Undo the change ALICE made to her personality this week? self.md goes back to how it was before.')) return;
+    if (!confirm('Undo the change A.L.I.C.E. made to her personality this week? self.md goes back to how it was before.')) return;
     this.undoing.set(r.id);
     this.message.set('');
     this.api.rollbackSelf(r.previousVersionId).subscribe({
@@ -84,7 +84,7 @@ export class JournalPage {
   }
 
   rewrite(entry: JournalEntry) {
-    if (!confirm(`Have ALICE write ${entry.day} again from scratch? The current entry will be replaced.`)) return;
+    if (!confirm(`Have A.L.I.C.E. write ${entry.day} again from scratch? The current entry will be replaced.`)) return;
     this.rewriting.set(entry.day);
     this.message.set('');
     this.api.rewrite(entry.day).subscribe({

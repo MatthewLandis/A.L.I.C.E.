@@ -23,7 +23,8 @@ public record ChatRequest(
     int? AnswerAgainFrom = null,    // Edit / Regenerate: answer this saved message of yours again (Message = its text)
     string? SecondOpinion = null,   // Claude's second opinion: "off" (default), "auto" (ALICE decides) or "always"
     string? Agent = null,           // who a NEW chat is with: "alice" (default), "dewey" or "claude"; ignored for existing chats
-    bool PlanFirst = false);        // chats with Claude: show a plan to approve before changing anything
+    bool PlanFirst = false,         // chats with Claude: show a plan to approve before changing anything
+    bool Inspect = false);          // chats with D.E.W.E.Y.: run his inspection (the 🧹 Inspect button)
 
 // Thrown when an attachment isn't allowed (wrong type, too big, too many); the message says why.
 public class AttachmentRejectedException(string reason) : Exception(reason);
@@ -45,7 +46,7 @@ public class ConversationNotFoundException(int id) : Exception($"Conversation {i
 public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
     ConversationLocks locks, IEmbedder embedder, ClaudeAgentClient claude, ApprovalBroker approvals,
-    IClaudeCritic critic, Callosum callosum, SelfFiles selfFiles, OllamaChat ownModel, DeweyChat dewey, AgentSettings agentSettings,
+    IClaudeCritic critic, Callosum callosum, SelfFiles selfFiles, OllamaChat ownModel, DeweyChat dewey, DeweyInspector inspector, AgentSettings agentSettings,
     IWebHostEnvironment env, ILogger<ChatPipeline> logger)
 {
     // Temporary chats only send this many earlier messages from the browser.
@@ -152,7 +153,7 @@ public class ChatPipeline(
 
             // A chat with DEWEY: he answers instead, and none of ALICE's steps below run.
             if (conversation.Agent == Conversation.Dewey)
-                return await AnswerAsDewey(conversation, userMessage, onDelta);
+                return await AnswerAsDewey(conversation, userMessage, request.Inspect, onDelta);
             // A chat with Claude directly: your message is the task.
             if (conversation.Agent == Conversation.Claude)
                 return await AnswerAsClaude(conversation, userMessage, request.PlanFirst, onDelta);
@@ -249,9 +250,21 @@ public class ChatPipeline(
 
     // DEWEY's reply (see Brain/Dewey/DeweyChat.cs), saved with Role "dewey". Everything stays on this computer:
     // no OpenAI (no summary, no embeddings), no memory changes, no Claude.
-    private async Task<ChatResponse> AnswerAsDewey(Conversation conversation, Message userMessage, Func<string, Task>? onDelta)
+    // inspect (the 🧹 Inspect button): first his inspection runs (Brain/Dewey/DeweyInspector.cs, plain code);
+    // each finding is shown as a card to approve or skip (and saved with his reply), and he comments on them.
+    private async Task<ChatResponse> AnswerAsDewey(Conversation conversation, Message userMessage, bool inspect,
+        Func<string, Task>? onDelta)
     {
-        DeweyReply reply = await dewey.Answer(conversation.Id, onDelta, cancel);
+        string? inspection = null;
+        if (inspect)
+        {
+            List<Finding> findings = await inspector.Inspect(skipChat: conversation.Id);
+            foreach (Finding f in findings)
+                await ShowAndRecord(JsonSerializer.SerializeToElement(f, WebJson));
+            inspection = DeweyInspector.Summary(findings);
+        }
+
+        DeweyReply reply = await dewey.Answer(conversation.Id, onDelta, cancel, inspection);
         var deweyMessage = new Message
         {
             ConversationId = conversation.Id,
@@ -262,6 +275,7 @@ public class ChatPipeline(
             OutputTokens = reply.OutputTokens,
             ContextTokens = reply.InputTokens,
             CostUsd = 0,   // his own model: free
+            AgentLog = agentLog.Count == 0 ? null : JsonSerializer.Serialize(agentLog),   // the cards
         };
         db.Messages.Add(deweyMessage);
         await db.SaveChangesAsync(CancellationToken.None);   // saved even after Stop, like ALICE's
@@ -619,14 +633,14 @@ public class ChatPipeline(
         {
             bool erase = args.TryGetProperty("erase", out var e) && e.ValueKind == JsonValueKind.True;
             return erase
-                ? ("Let ALICE erase this memory everywhere?",
+                ? ("Let A.L.I.C.E. erase this memory everywhere?",
                    $"\"{fact}\"\n\nIt's also erased from your past messages and summaries. {permanent}")
-                : ("Let ALICE forget this memory?", $"\"{fact}\"\n\n{permanent}");
+                : ("Let A.L.I.C.E. forget this memory?", $"\"{fact}\"\n\n{permanent}");
         }
         if (name == HistoryTools.EraseName)
         {
             string what = args.TryGetProperty("information", out var i) ? i.GetString() ?? "" : "";
-            return ("Let ALICE erase this from your chat history?",
+            return ("Let A.L.I.C.E. erase this from your chat history?",
                     $"\"{what}\"\n\nThe words that reveal it are replaced with [erased] in your past messages and summaries. {permanent}");
         }
         return null;
@@ -682,7 +696,7 @@ public class ChatPipeline(
         // 1. Nothing happens until you approve the task itself. A web page or a stored message can't
         //    start Claude on its own: only your click on this card can.
         var (id, answer) = approvals.Ask(cancel);
-        await ShowAndRecord(JsonSerializer.SerializeToElement(new { type = "approval", id, title = "Let Claude work on ALICE's code?", detail = task }, WebJson));
+        await ShowAndRecord(JsonSerializer.SerializeToElement(new { type = "approval", id, title = "Let Claude work on A.L.I.C.E.'s code?", detail = task }, WebJson));
         bool approved = await answer;
         await ShowAndRecord(JsonSerializer.SerializeToElement(new { type = "approval_done", id, approved }, WebJson));
         if (!approved)

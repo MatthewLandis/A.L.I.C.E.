@@ -11,11 +11,13 @@ import { Sidebar } from './sidebar';
 import { ImageViewer, ViewedImage } from './image-viewer';
 import { applyAgentEvent, groupWork, isAgentEvent, toolSummary, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
-import { Agent, Approval, ChatMessage, ChatRequest, ConversationInfo, PendingAttachment, SecondOpinionMode, StreamEvent, UndoState, VoiceCounts, VoiceMark } from '../interfaces/interfaces';
+import { Agent, Approval, ChatMessage, ChatRequest, Finding, ConversationInfo, PendingAttachment, SecondOpinionMode, StreamEvent, UndoState, VoiceCounts, VoiceMark } from '../interfaces/interfaces';
 
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
 const SAVED_CHAT_KEY = 'alice.conversationId';
 const SECOND_OPINION_KEY = 'alice.secondOpinion';
+// Your message when you press 🧹 Inspect in a D.E.W.E.Y. chat.
+export const INSPECT_TEXT = '🧹 Inspect';
 
 @Component({
   selector: 'app-chat',
@@ -109,6 +111,36 @@ export class Chat {
       agent: this.agent(),
       planFirst: this.agent() === 'claude' ? this.planFirst() : undefined,
     }, isNewChat);
+  }
+
+  // 🧹 Inspect (D.E.W.E.Y.'s chats): your message is "🧹 Inspect", and he answers with his inspection's cards.
+  inspect() {
+    if (this.sending() || this.agent() !== 'dewey') return;
+    const isNewChat = this.conversationId() === null;
+    this.addMessage('user', INSPECT_TEXT);
+    this.streamReply({
+      conversationId: this.conversationId(), message: INSPECT_TEXT, requestId: crypto.randomUUID(),
+      temporary: false, agent: 'dewey', inspect: true,
+    }, isNewChat);
+  }
+
+  // Approve or Skip one of his cards. text: the merged fact as you edited it (merge cards only).
+  answerFinding(index: number, finding: Finding, approve: boolean, text?: string) {
+    const msg = this.messages()[index];
+    if (msg?.id === undefined || finding.state !== 'open' || finding.working) return;
+    this.setFinding(index, { ...finding, working: true, error: undefined });
+    this.chat.answerFinding(msg.id, finding.id, approve, text).subscribe({
+      next: (now) => this.setFinding(index, now),
+      error: (err) => this.setFinding(index, {
+        ...finding, working: false,
+        error: typeof err?.error === 'string' ? err.error : "Couldn't do that. Please try again.",
+      }),
+    });
+  }
+
+  private setFinding(index: number, finding: Finding) {
+    const msg = this.messages()[index];
+    this.updateMessage(index, { findings: msg.findings?.map((f) => (f.id === finding.id ? finding : f)) });
   }
 
   // Adds ALICE's (empty) reply at the end and fills it in as the server streams her answer.
@@ -346,6 +378,7 @@ export class Chat {
       attachments: files.length ? files : undefined,
       answerAgainFrom: temporary ? undefined : msg.id,
       secondOpinion: this.secondOpinion(),
+      inspect: this.agent() === 'dewey' && text === INSPECT_TEXT ? true : undefined, // ↻ on an inspection inspects again
     }, false);
     return true;
   }
@@ -627,7 +660,7 @@ export function stoppedMessage(msg: ChatMessage): ChatMessage {
 
 // How each one is written on screen.
 export function agentName(agent: Agent): string {
-  return agent === 'dewey' ? 'DEWEY' : agent === 'claude' ? 'Claude' : 'ALICE';
+  return agent === 'dewey' ? 'D.E.W.E.Y.' : agent === 'claude' ? 'Claude' : 'A.L.I.C.E.';
 }
 
 // Milliseconds → "12s" under a minute, "1m 05s" after that.

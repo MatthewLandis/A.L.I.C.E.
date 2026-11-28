@@ -1,7 +1,7 @@
 <section>
   <header>
     <h1>Journal</h1>
-    <p>What ALICE wrote about each day and each week</p>
+    <p>What A.L.I.C.E. wrote about each day and each week</p>
   </header>
   <a routerLink="/">Back to chat</a>
 
@@ -83,7 +83,7 @@
         <strong>{{ d.topic }}</strong> · with {{ d.with === 'user' ? 'you' : 'Claude' }} ·
         <span [class]="d.outcome" [title]="outcomes[d.outcome].meaning">{{ outcomes[d.outcome].label }}</span>
       </p>
-      <p>ALICE: {{ d.herPosition }}</p>
+      <p>A.L.I.C.E.: {{ d.herPosition }}</p>
       <p>{{ d.with === 'user' ? 'You' : 'Claude' }}: {{ d.theirPosition }}</p>
       <p><small>Why: {{ d.why }}</small></p>
     </div>
@@ -92,7 +92,7 @@
   </article>
   } @empty {
   @if (!loading()) {
-  <p>No journal entries yet. ALICE writes one after each day you talk to her.</p>
+  <p>No journal entries yet. A.L.I.C.E. writes one after each day you talk to her.</p>
   }
   }
 </section>

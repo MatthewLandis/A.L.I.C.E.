@@ -937,3 +937,9 @@ form button.attach:hover {
 /* ALICE | DEWEY: the chosen one stands out (minimal, restyle as you like). */
 .agent-picker button[aria-pressed="true"] { font-weight: bold; text-decoration: underline; }
 .reply .speaker { display: block; font-weight: bold; }
+
+/* D.E.W.E.Y.'s inspection cards (minimal, restyle as you like). */
+.finding { border: 1px solid #ccc; border-radius: 6px; padding: 0.5em 0.75em; margin: 0.5em 0; }
+.finding.done, .finding.skipped { opacity: 0.7; }
+.finding textarea { display: block; width: 100%; box-sizing: border-box; }
+.finding-error { color: #b00020; }

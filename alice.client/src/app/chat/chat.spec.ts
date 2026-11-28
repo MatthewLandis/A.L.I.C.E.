@@ -6,8 +6,15 @@ import { Chat, formatElapsed, voiceTally } from './chat';
 import { ChatService, parseEvents } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons } from './copy-buttons';
-import { Approval, ChatRequest, ConversationInfo, StoredMessage, StreamEvent, UndoResult, VoiceMark } from '../interfaces/interfaces';
+import { Approval, ChatRequest, ConversationInfo, Finding, StoredMessage, StreamEvent, UndoResult, VoiceMark } from '../interfaces/interfaces';
 import { undoDescription } from './agent-work';
+
+// One of D.E.W.E.Y.'s cards, as the server sends it.
+const FINDING: Finding = {
+  id: 'f1', kind: 'similar_facts', action: 'merge_facts', title: 'These two facts look like the same subject',
+  detail: 'Both mention: biscuit.', items: [{ id: 3, text: "User's dog is Biscuit" }, { id: 7, text: 'Biscuit is a beagle' }],
+  suggestion: "User's dog is Biscuit; Biscuit is a beagle", state: 'open',
+};
 
 // A pretend ChatService: the test decides what the "server" sends back.
 class FakeChatService {
@@ -31,6 +38,12 @@ class FakeChatService {
   answerApproval(id: string, approve: boolean, allEditsToFile = false, feedback?: string) {
     this.answers.push({ id, approve, allEditsToFile, feedback });
     return of(undefined);
+  }
+  findingAnswers: { messageId: number; findingId: string; approve: boolean; text?: string }[] = [];
+  findingReply: Observable<Finding> | null = null; // null = answer with the card marked done
+  answerFinding(messageId: number, findingId: string, approve: boolean, text?: string) {
+    this.findingAnswers.push({ messageId, findingId, approve, text });
+    return this.findingReply ?? of({ ...FINDING, id: findingId, state: approve ? 'done' : 'skipped', result: approve ? 'Merged.' : null } as Finding);
   }
   undos: string[] = [];
   undoAnswer: Observable<UndoResult> = of({ restored: ['chat.css'], removed: [], skipped: [], note: '*↩ undone: restored chat.css.*' });
@@ -160,6 +173,74 @@ describe('Chat', () => {
     expect(chat.messages()[1]).toMatchObject({ role: 'dewey', text: '' }); // he answers again, not ALICE
   });
 
+  it('D.E.W.E.Y.: 🧹 Inspect asks for an inspection and shows his cards', () => {
+    const chat = create();
+    chat.inspect(); // not in a D.E.W.E.Y. chat: nothing happens
+    expect(fake.requests.length).toBe(0);
+
+    chat.setAgent('dewey');
+    chat.inspect();
+    expect(fake.requests[0]).toMatchObject({ message: '🧹 Inspect', agent: 'dewey', inspect: true, conversationId: null });
+    expect(chat.messages()[0]).toMatchObject({ role: 'user', text: '🧹 Inspect' });
+
+    fake.streams[0].next({ type: 'finding', ...FINDING });
+    fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'CLUTTER!', imageUrl: null, aliceMessageId: 21 });
+    fake.streams[0].complete();
+    expect(chat.messages()[1].findings).toEqual([FINDING]);
+  });
+
+  it('D.E.W.E.Y.: approving a merge sends your edited text and shows the result', () => {
+    const chat = create();
+    chat.setAgent('dewey');
+    chat.inspect();
+    fake.streams[0].next({ type: 'finding', ...FINDING });
+    fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'CLUTTER!', imageUrl: null, aliceMessageId: 21 });
+    fake.streams[0].complete();
+
+    chat.answerFinding(1, chat.messages()[1].findings![0], true, 'Biscuit is a beagle');
+
+    expect(fake.findingAnswers).toEqual([{ messageId: 21, findingId: 'f1', approve: true, text: 'Biscuit is a beagle' }]);
+    expect(chat.messages()[1].findings![0]).toMatchObject({ state: 'done', result: 'Merged.' });
+    chat.answerFinding(1, chat.messages()[1].findings![0], true); // already answered: not sent again
+    expect(fake.findingAnswers.length).toBe(1);
+  });
+
+  it('D.E.W.E.Y.: a card that fails says why and can be tried again', () => {
+    const chat = create();
+    chat.setAgent('dewey');
+    chat.inspect();
+    fake.streams[0].next({ type: 'finding', ...FINDING });
+    fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'CLUTTER!', imageUrl: null, aliceMessageId: 21 });
+    fake.streams[0].complete();
+    fake.findingReply = throwError(() => ({ error: 'These facts changed since the inspection. Inspect again.' }));
+
+    chat.answerFinding(1, chat.messages()[1].findings![0], true);
+
+    expect(chat.messages()[1].findings![0]).toMatchObject({ state: 'open', working: false, error: 'These facts changed since the inspection. Inspect again.' });
+  });
+
+  it('D.E.W.E.Y.: a reopened inspection shows its answered cards', () => {
+    localStorage.setItem('alice.conversationId', '9');
+    fake.storedMessages = [
+      { id: 20, role: 'user', text: '🧹 Inspect', createdAt: '2026-11-16T10:00:00Z', imageUrl: null },
+      { id: 21, role: 'dewey', text: 'CLUTTER!', createdAt: '2026-11-16T10:00:05Z', imageUrl: null,
+        agentLog: [{ type: 'finding', ...FINDING, state: 'skipped' }] },
+    ];
+    const chat = create();
+    expect(chat.messages()[1].findings![0].state).toBe('skipped');
+  });
+
+  it('D.E.W.E.Y.: ↻ on an inspection inspects again', () => {
+    localStorage.setItem('alice.conversationId', '9');
+    fake.storedMessages = [
+      { id: 20, role: 'user', text: '🧹 Inspect', createdAt: '2026-11-16T10:00:00Z', imageUrl: null },
+      { id: 21, role: 'dewey', text: 'CLUTTER!', createdAt: '2026-11-16T10:00:05Z', imageUrl: null },
+    ];
+    const chat = create();
+    chat.regenerate(1);
+    expect(fake.requests[0]).toMatchObject({ answerAgainFrom: 20, inspect: true });
+  });
+
   it('Claude: a direct chat sends your message to Claude, with Plan first when it is on', () => {
     const chat = create();
     chat.setAgent('claude');
@@ -232,7 +313,7 @@ describe('Chat', () => {
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(chat.sending()).toBe(false);
-    expect(chat.messages()[1].text).toContain('could not reach ALICE');
+    expect(chat.messages()[1].text).toContain('could not reach A.L.I.C.E.');
     log.mockRestore();
     vi.useRealTimers();
   });
