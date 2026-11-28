@@ -19,6 +19,9 @@ public class DeweySettings
     // and how strongly Ollama discourages repeating himself (1 = not at all).
     public int MaxReplyTokens { get; set; } = 150;
     public double RepeatPenalty { get; set; } = 1.15;
+    // The keep rule for his disk report: versions ("stage2-v4") or Ollama names ("alice:stage2-v4") he must never
+    // suggest removing. The models in use, stage 1, the Qwen base and the small training results are always kept.
+    public List<string> Keep { get; set; } = [];
 }
 
 // What DEWEY said, and what it took. Stopped = you pressed Stop before he finished.

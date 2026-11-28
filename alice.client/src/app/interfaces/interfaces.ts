@@ -27,14 +27,16 @@ export interface ChatMessage {
 // One thing D.E.W.E.Y.'s inspection found: a card with Approve / Skip. Nothing changes until you approve.
 export interface Finding {
   id: string;
-  kind: 'duplicate_facts' | 'similar_facts' | 'unanswered_chats' | 'duplicate_titles' | 'untitled_chats';
-  action: 'delete_facts' | 'merge_facts' | 'delete_chats' | 'rename_chats';
+  kind: 'duplicate_facts' | 'similar_facts' | 'unanswered_chats' | 'duplicate_titles' | 'untitled_chats'
+    | 'unused_models' | 'old_training_files';
+  action: 'delete_facts' | 'merge_facts' | 'delete_chats' | 'rename_chats' | 'check_removed';
   title: string;
   detail: string;
   items: FindingItem[];
   suggestion?: string | null;      // merge cards: the combined fact (you can edit it first)
   state: 'open' | 'done' | 'skipped';
   result?: string | null;          // what happened when you approved it
+  command?: string | null;         // disk cards: the commands for YOU to run (he never deletes files himself)
   error?: string;                  // shown on the card when approving failed (not saved)
   working?: boolean;               // waiting for the server
 }
@@ -44,6 +46,7 @@ export interface FindingItem {
   id: number;
   text: string;
   newText?: string | null;
+  size?: string | null;    // disk items: how big it is, e.g. "5.0 GB"
 }
 
 // Your mark on one of her replies (stage 2 training): 👍 "sounds like her", or ✏️ how she should have said it.

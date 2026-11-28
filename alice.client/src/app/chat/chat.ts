@@ -138,6 +138,17 @@ export class Chat {
     });
   }
 
+  // Disk cards: copy their commands, to paste into your terminal.
+  readonly copiedCommand = signal<string | null>(null);
+  copyCommand(finding: Finding) {
+    if (!finding.command) return;
+    copyText(finding.command).then((ok) => {
+      if (!ok) return;
+      this.copiedCommand.set(finding.id);
+      setTimeout(() => this.copiedCommand.set(null), 1500);
+    });
+  }
+
   private setFinding(index: number, finding: Finding) {
     const msg = this.messages()[index];
     this.updateMessage(index, { findings: msg.findings?.map((f) => (f.id === finding.id ? finding : f)) });

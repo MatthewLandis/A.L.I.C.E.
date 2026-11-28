@@ -12,7 +12,8 @@ public class FindingException(string reason) : Exception(reason);
 // that the facts or chats are still exactly as they were at inspection: if anything changed, nothing happens.
 // The card's new state and result are saved in his reply (Message.AgentLog), so a reopened chat shows them,
 // including the old wording of any fact that was merged or deleted.
-public class DeweyFixes(AliceDbContext db, MemoryService memory)
+// disk: checks disk cards (DeweyDiskCheck); null = no disk cards (as in tests).
+public class DeweyFixes(AliceDbContext db, MemoryService memory, DeweyDiskCheck? disk = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -44,6 +45,7 @@ public class DeweyFixes(AliceDbContext db, MemoryService memory)
         Finding.MergeFacts => await Merge(f, (text ?? f.Suggestion ?? "").Trim()),
         Finding.DeleteChats => await DeleteChats(f),
         Finding.RenameChats => await RenameChats(f),
+        Finding.CheckRemoved when disk is not null => await disk.CheckRemoved(f),
         _ => throw new FindingException("D.E.W.E.Y. doesn't know how to do that."),
     };
 

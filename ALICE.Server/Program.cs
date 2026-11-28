@@ -43,8 +43,14 @@ builder.Services.AddScoped(sp => new DeweyChat(
     deweySettings,
     Path.Combine(builder.Environment.ContentRootPath, "Brain", "Dewey", "dewey.md")));
 // His inspection (finds things, changes nothing) and the code that applies a card you approve.
-builder.Services.AddScoped<DeweyInspector>();
-builder.Services.AddScoped<DeweyFixes>();
+// His disk report looks at Ollama's models and <repo>/training (read-only).
+builder.Services.AddScoped(sp => new DeweyDiskCheck(
+    sp.GetRequiredService<OllamaChat>(), ollamaSettings, deweySettings,
+    Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "..", "training"))));
+builder.Services.AddScoped(sp => new DeweyInspector(
+    sp.GetRequiredService<AliceDbContext>(), sp.GetRequiredService<DeweyDiskCheck>()));
+builder.Services.AddScoped(sp => new DeweyFixes(
+    sp.GetRequiredService<AliceDbContext>(), sp.GetRequiredService<MemoryService>(), sp.GetRequiredService<DeweyDiskCheck>()));
 
 // ALICE's helpers. "Scoped" = a fresh one for every request (they keep per-request totals and notes).
 builder.Services.AddScoped<OpenAIService>();

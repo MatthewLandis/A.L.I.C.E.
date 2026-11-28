@@ -223,16 +223,22 @@
           <p>{{ f.detail }}</p>
           <ul>
             @for (item of f.items; track item.id) {
-            <li>{{ item.text || '(no name)' }}@if (item.newText) { → {{ item.newText }}}</li>
+            <li>{{ item.text || '(no name)' }}@if (item.newText) { → {{ item.newText }}}@if (item.size) { ({{ item.size }})}</li>
             }
           </ul>
+          @if (f.command && f.state === 'open') {
+          <!-- Disk cards: D.E.W.E.Y. never deletes files. You run these yourself (PowerShell), then click Done. -->
+          <pre class="finding-command">{{ f.command }}</pre>
+          <button type="button" (click)="copyCommand(f)">{{ copiedCommand() === f.id ? 'Copied ✓' : '⧉ Copy commands' }}</button>
+          }
           @if (f.state === 'open') {
           @if (f.action === 'merge_facts') {
           <textarea #merged rows="2" [value]="f.suggestion ?? ''" aria-label="The combined fact"></textarea>
           <button type="button" class="primary" [disabled]="f.working || sending()" (click)="answerFinding(replyIndex, f, true, merged.value)">Combine</button>
           } @else {
           <button type="button" class="primary" [disabled]="f.working || sending()" (click)="answerFinding(replyIndex, f, true)">
-            {{ f.action === 'delete_facts' ? 'Delete copies' : f.action === 'delete_chats' ? 'Delete chats' : 'Rename' }}
+            {{ f.action === 'delete_facts' ? 'Delete copies' : f.action === 'delete_chats' ? 'Delete chats'
+               : f.action === 'check_removed' ? 'Done, check it' : 'Rename' }}
           </button>
           }
           <button type="button" [disabled]="f.working || sending()" (click)="answerFinding(replyIndex, f, false)">Skip</button>

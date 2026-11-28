@@ -10,9 +10,11 @@ namespace ALICE.Server.Brain;
 //   changed since; if they have, nothing happens and you're asked to inspect again.
 // - Suggestion: the proposed new text (merged fact), editable on the card before you approve.
 // - State: "open", "done" or "skipped"; Result: what happened when you approved.
+// - Command: disk cards only, the commands for YOU to run (D.E.W.E.Y. never deletes files himself).
 public record Finding(
     string Id, string Kind, string Action, string Title, string Detail,
-    List<FindingItem> Items, string? Suggestion = null, string State = "open", string? Result = null)
+    List<FindingItem> Items, string? Suggestion = null, string State = "open", string? Result = null,
+    string? Command = null)
 {
     [JsonPropertyName("type")] public string Type => "finding";   // how it travels as a chat event
 
@@ -21,19 +23,24 @@ public record Finding(
     public const string UnansweredChats = "unanswered_chats"; // chats where nobody ever replied
     public const string DuplicateTitles = "duplicate_titles"; // several chats with the same name
     public const string UntitledChats = "untitled_chats";     // chats without a name
+    public const string UnusedModels = "unused_models";       // Ollama models nothing uses (DeweyDiskCheck)
+    public const string OldTrainingFiles = "old_training_files"; // full-size copies of old versions (DeweyDiskCheck)
 
     public const string DeleteFacts = "delete_facts";   // delete every item except the first
     public const string MergeFacts = "merge_facts";     // first item gets Suggestion, the others are deleted
     public const string DeleteChats = "delete_chats";   // delete every item (permanent)
     public const string RenameChats = "rename_chats";   // each item gets its NewText
+    public const string CheckRemoved = "check_removed"; // you removed them yourself: check they're gone
 }
 
-// Id = the fact's or chat's id; Text = its fact or title; NewText = its new title (renames only).
-public record FindingItem(int Id, string Text, string? NewText = null);
+// Id = the fact's or chat's id (0 for disk items); Text = its fact, title, or model/file name;
+// NewText = its new title (renames only); Size = how big it is (disk items only, e.g. "5.0 GB").
+public record FindingItem(int Id, string Text, string? NewText = null, string? Size = null);
 
 // DEWEY's inspection: plain code, no AI, so it can't imagine problems or miss obvious ones.
 // It only FINDS things; nothing changes until you approve a card (DeweyFixes applies it).
-public class DeweyInspector(AliceDbContext db)
+// disk: the disk report (DeweyDiskCheck); null = memory and chats only (as in tests).
+public class DeweyInspector(AliceDbContext db, DeweyDiskCheck? disk = null)
 {
     // At most this many cards per inspection, so a very messy database doesn't flood the chat.
     public const int MaxFindings = 20;
@@ -53,6 +60,8 @@ public class DeweyInspector(AliceDbContext db)
         var findings = new List<Finding>();
         findings.AddRange(FindDuplicateFacts(memories));
         findings.AddRange(FindSimilarFacts(memories));
+        if (disk is not null)
+            findings.AddRange(await disk.Inspect());   // before the chats: a few cards, but the biggest win
         findings.AddRange(FindUnansweredChats(chats));
         findings.AddRange(FindDuplicateTitles(chats));
         findings.AddRange(FindUntitledChats(chats));

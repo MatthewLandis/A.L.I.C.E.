@@ -23,6 +23,7 @@ public class OllamaSettings
 
 public record OllamaToolCall(string Name, BinaryData Arguments);
 public record OllamaReply(string Text, List<OllamaToolCall> ToolCalls, int InputTokens, int OutputTokens);
+public record OllamaModel(string Name, long Size, string Digest);
 
 // Talks to ALICE's own model through Ollama's chat API (http://127.0.0.1:11434/api/chat).
 // Everything stays on this computer. Ollama adds no instructions of its own: her Modelfile has none.
@@ -151,6 +152,20 @@ public partial class OllamaChat(HttpClient http, OllamaSettings settings)
             }
             return new OllamaReply(VisibleText(all, final: true).TrimEnd(), calls, inputTokens, outputTokens);
         }
+    }
+
+    // The models in Ollama (GET /api/tags): name, size in bytes, and digest (two names with the same digest are
+    // the same model, stored once). Used by D.E.W.E.Y.'s disk check.
+    public async Task<List<OllamaModel>> ListModels(CancellationToken cancel = default)
+    {
+        string json = await http.GetStringAsync(settings.Url.TrimEnd('/') + "/api/tags", cancel);
+        var models = JsonNode.Parse(json)?["models"]?.AsArray() ?? [];
+        return models.Select(m => new OllamaModel(
+                m?["name"]?.GetValue<string>() ?? "",
+                m?["size"]?.GetValue<long>() ?? 0,
+                m?["digest"]?.GetValue<string>() ?? ""))
+            .Where(m => m.Name.Length > 0)
+            .ToList();
     }
 
     // What you see of her text. Her model uses Qwen's <think> and </think> markers, and they leak into replies:

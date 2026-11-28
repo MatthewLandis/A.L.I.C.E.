@@ -943,3 +943,4 @@ form button.attach:hover {
 .finding.done, .finding.skipped { opacity: 0.7; }
 .finding textarea { display: block; width: 100%; box-sizing: border-box; }
 .finding-error { color: #b00020; }
+.finding-command { white-space: pre-wrap; word-break: break-all; }
