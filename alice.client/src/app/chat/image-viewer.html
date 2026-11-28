@@ -1,0 +1,13 @@
+<!-- The dark background: clicking it (not the picture or the buttons) closes the viewer. -->
+<div class="backdrop" role="dialog" aria-modal="true" aria-label="Image viewer" (click)="closed.emit()">
+  <div class="toolbar" (click)="$event.stopPropagation()">
+    @if (status()) {
+    <span role="status">{{ status() }}</span>
+    }
+    <button type="button" (click)="copy()" title="Copy the image">⧉ Copy</button>
+    <!-- download = save the file instead of opening it; works because the image comes from ALICE's own server. -->
+    <a class="button" [href]="image().url" [attr.download]="image().name" title="Save the image">⤓ Save</a>
+    <button type="button" (click)="closed.emit()" title="Close (Esc)" aria-label="Close">✕</button>
+  </div>
+  <img [src]="image().url" [alt]="image().name" (click)="$event.stopPropagation()" />
+</div>

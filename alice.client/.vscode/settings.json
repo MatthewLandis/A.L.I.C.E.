@@ -1,0 +1,8 @@
+{
+  // Fold each component's .html, .css and .spec.ts (test) files under its .ts file in the Explorer.
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.expand": false,
+  "explorer.fileNesting.patterns": {
+    "*.ts": "${capture}.html, ${capture}.css, ${capture}.spec.ts"
+  }
+}

@@ -1,209 +1,112 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using OpenAI.Chat;
-using ALICE.Server.Data;
-using ALICE.Server.Prompts;
+using ALICE.Server.Services;
 
 namespace ALICE.Server.Controllers;
 
-// ConversationId is null for the first message of a new chat.
-public record ChatRequest(int? ConversationId, string Message);
-public record ChatResponse(int ConversationId, string Reply);
-
+// The chat endpoints. All the real work happens in Services/ChatPipeline.cs.
 [ApiController]
 [Route("api/chat")]
-public class ChatController(ChatClient client, AliceDbContext db, ILogger<ChatController> logger) : ControllerBase
+public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logger) : ControllerBase
 {
-    // ALICE reads the newest KeepRecent messages word for word.
-    // Once more than FoldAt are unsummarized, the extras are folded into the summary.
-    private const int KeepRecent = 20;
-    private const int FoldAt = 30;
-
+    // POST /api/chat → waits for the whole reply, then returns it as JSON.
     [HttpPost]
+    [RequestSizeLimit(MaxRequestBytes)]
     public async Task<ActionResult<ChatResponse>> Post(ChatRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.Message))
+        if (IsEmpty(request))
             return BadRequest("Message is required.");
-
-        // 1. Find the conversation, or start a new one.
-        Conversation? conversation;
-        if (request.ConversationId is int id)
+        try
         {
-            conversation = await db.Conversations.FindAsync(id);
-            if (conversation is null)
-                return NotFound($"Conversation {id} does not exist.");
+            return Ok(await pipeline.Handle(request));
         }
-        else
+        catch (ConversationNotFoundException ex)
         {
-            conversation = new Conversation { Title = MakeTitle(request.Message) };
-            db.Conversations.Add(conversation);
+            return NotFound(ex.Message);
         }
-
-        // 2. Save the user's message to memory.
-        db.Messages.Add(new Message { Conversation = conversation, Role = "user", Text = request.Message });
-        await db.SaveChangesAsync();
-
-        // 3. Load ALICE's long-term memories, and the messages not yet in the summary.
-        var memories = await db.Memories.OrderBy(m => m.Id).ToListAsync();
-        var recent = await db.Messages
-            .Where(m => m.ConversationId == conversation.Id && m.Id > conversation.SummarizedUpToId)
-            .OrderBy(m => m.Id)
-            .ToListAsync();
-
-        // If too many have piled up, fold the oldest into the summary and keep the newest.
-        if (recent.Count > FoldAt)
+        catch (Exception ex) when (ex is AttachmentRejectedException or AnswerAgainException)
         {
-            var older = recent.Take(recent.Count - KeepRecent).ToList();
+            return BadRequest(ex.Message);
+        }
+    }
 
-            // Don't split a question from its answer: end the fold on one of ALICE's replies.
-            if (older[^1].Role == "user")
-                older.RemoveAt(older.Count - 1);
+    // Room for 5 attachments of up to 20 MB each (base64 text is about a third bigger than the file).
+    private const long MaxRequestBytes = 150L * 1024 * 1024;
 
-            if (older.Count > 0)
-            {
-                try
-                {
-                    conversation.Summary = await Summarize(conversation.Summary, older);
-                    conversation.SummarizedUpToId = older[^1].Id;
-                    await db.SaveChangesAsync();
-                    recent = recent.Skip(older.Count).ToList();
-                }
-                catch (Exception ex)
-                {
-                    // Summary failed: keep the old summary and bookmark (the next message retries),
-                    // but still only send the newest messages so this request stays small.
-                    logger.LogWarning(ex, "Summarizing conversation {Id} failed; will retry next message.", conversation.Id);
-                    await db.Entry(conversation).ReloadAsync();
-                    recent = recent.TakeLast(KeepRecent).ToList();
-                }
-            }
+    // A message needs some text OR at least one attachment (e.g. just a screenshot).
+    private static bool IsEmpty(ChatRequest request) =>
+        request.AnswerAgainFrom is null // (Edit / Regenerate is checked by AnswerAgain itself)
+        && string.IsNullOrWhiteSpace(request.Message) && (request.Attachments?.Count ?? 0) == 0;
+
+    // POST /api/chat/stream → sends ALICE's reply piece by piece as it's written ("server-sent events").
+    // The response is a stream of lines like:
+    //   data: {"type":"delta","text":"Hel"}
+    //   data: {"type":"delta","text":"lo!"}
+    //   data: {"type":"done","conversationId":12,"reply":"Hello!","imageUrl":null}
+    // While Claude works on a task there are also:
+    //   data: {"type":"progress","text":"Running: npm test"}
+    //   data: {"type":"approval","id":"…","title":"Edit chat.ts","detail":"- old\n+ new"}
+    //   data: {"type":"approval_done","id":"…","approved":true}
+    // or, if something went wrong:
+    //   data: {"type":"error","message":"..."}
+    [HttpPost("stream")]
+    [RequestSizeLimit(MaxRequestBytes)]
+    public async Task Stream(ChatRequest request)
+    {
+        Response.ContentType = "text/event-stream";
+        Response.Headers.CacheControl = "no-cache";
+
+        if (IsEmpty(request))
+        {
+            await Send(new { type = "error", message = "Message is required." });
+            return;
         }
 
-        // 4. Personality + long-term memories + summary first, then the recent messages.
-        string instructions = ALICEPersonality.EmotionalMatrix + "\n\n" + MemoryTool.Describe(memories);
-        if (!string.IsNullOrWhiteSpace(conversation.Summary))
-            instructions += "\n\nSummary of earlier in this conversation:\n" + conversation.Summary;
-
-        List<ChatMessage> messages = [new SystemChatMessage(instructions)];
-        foreach (var m in recent)
+        try
         {
-            if (m.Role == "alice")
-                messages.Add(new AssistantChatMessage(m.Text));
-            else
-                messages.Add(new UserChatMessage(m.Text));
+            ChatResponse result = await pipeline.Handle(
+                request,
+                onDelta: text => Send(new { type = "delta", text }),
+                onEvent: Send,                       // Claude's progress lines and approval cards
+                cancel: HttpContext.RequestAborted); // page closed → stop (including Claude)
+            await Send(new { type = "done", result.ConversationId, result.Reply, result.ImageUrl, result.UserMessageId,
+                result.AliceMessageId, result.OwnModel, result.ClaudeSession });
         }
-
-        // 5. Ask OpenAI. If ALICE calls save_memory, save the fact and let her continue.
-        string reply = await AskAlice(messages);
-
-        // 6. Save ALICE's reply to memory.
-        db.Messages.Add(new Message { ConversationId = conversation.Id, Role = "alice", Text = reply });
-        await db.SaveChangesAsync();
-
-        return Ok(new ChatResponse(conversation.Id, reply));
-    }
-
-    private async Task<string> AskAlice(List<ChatMessage> messages)
-    {
-        // gpt-6-luna only allows tools on this API when reasoning is turned off.
-        // (The SDK marks this setting as experimental, hence the pragma.)
-#pragma warning disable OPENAI001
-        ChatCompletionOptions options = new()
+        catch (ConversationNotFoundException ex)
         {
-            Tools = { MemoryTool.Definition, MemoryTool.UpdateDefinition, MemoryTool.ForgetDefinition },
-            ReasoningEffortLevel = new ChatReasoningEffortLevel("none"),
-        };
-#pragma warning restore OPENAI001
-
-        // ALICE may call the tool, then reply. Stop after a few rounds just in case.
-        for (int round = 0; round < 5; round++)
-        {
-            ChatCompletion completion = await client.CompleteChatAsync(messages, options);
-
-            if (completion.FinishReason != ChatFinishReason.ToolCalls)
-                return completion.Content[0].Text;
-
-            // She wants to save or update a memory. Record her request, run it, and tell her the result.
-            messages.Add(new AssistantChatMessage(completion));
-            foreach (ChatToolCall call in completion.ToolCalls)
-            {
-                string result = call.FunctionName switch
-                {
-                    MemoryTool.Name => await SaveMemory(call.FunctionArguments),
-                    MemoryTool.UpdateName => await UpdateMemory(call.FunctionArguments),
-                    MemoryTool.ForgetName => await ForgetMemory(call.FunctionArguments),
-                    _ => $"Unknown tool: {call.FunctionName}",
-                };
-                messages.Add(new ToolChatMessage(call.Id, result));
-            }
+            await Send(new { type = "error", message = ex.Message });
         }
-
-        return "Sorry, I got stuck thinking about that. Could you try again?";
+        catch (Exception ex) when (ex is AttachmentRejectedException or AnswerAgainException)
+        {
+            await Send(new { type = "error", message = ex.Message });   // e.g. "… is too big"
+        }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            // Stopped before ALICE's work could be saved (e.g. right at the start): nothing to report.
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Streaming chat failed.");
+            await Send(new { type = "error", message = "Something went wrong. Please try again." });
+        }
     }
 
-    private async Task<string> SaveMemory(BinaryData arguments)
+    // Writes one event and pushes it to the browser right away (FlushAsync = don't wait to batch it up).
+    // After you press Stop the browser is gone: then there's no one to write to, so it quietly skips.
+    private async Task Send(object payload)
     {
-        using JsonDocument json = JsonDocument.Parse(arguments);
-        string? fact = json.RootElement.TryGetProperty("fact", out var value) ? value.GetString() : null;
-
-        if (string.IsNullOrWhiteSpace(fact))
-            return "Nothing saved: the fact was empty.";
-
-        db.Memories.Add(new Memory { Fact = fact.Trim() });
-        await db.SaveChangesAsync();
-        return "Saved.";
+        if (HttpContext.RequestAborted.IsCancellationRequested)
+            return;
+        try
+        {
+            await Response.WriteAsync("data: " + JsonSerializer.Serialize(payload, JsonOptions) + "\n\n");
+            await Response.Body.FlushAsync();
+        }
+        catch (Exception) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            // the browser disconnected while we were writing (Stop): nothing to do
+        }
     }
 
-    private async Task<string> UpdateMemory(BinaryData arguments)
-    {
-        using JsonDocument json = JsonDocument.Parse(arguments);
-        var root = json.RootElement;
-        int id = root.TryGetProperty("id", out var idValue) && idValue.TryGetInt32(out int n) ? n : 0;
-        string? fact = root.TryGetProperty("fact", out var factValue) ? factValue.GetString() : null;
-
-        if (string.IsNullOrWhiteSpace(fact))
-            return "Nothing updated: the fact was empty.";
-
-        Memory? memory = await db.Memories.FindAsync(id);
-        if (memory is null)
-            return $"Nothing updated: there is no memory [{id}].";
-
-        memory.Fact = fact.Trim();
-        await db.SaveChangesAsync();
-        return "Updated.";
-    }
-
-    private async Task<string> ForgetMemory(BinaryData arguments)
-    {
-        using JsonDocument json = JsonDocument.Parse(arguments);
-        int id = json.RootElement.TryGetProperty("id", out var idValue) && idValue.TryGetInt32(out int n) ? n : 0;
-
-        Memory? memory = await db.Memories.FindAsync(id);
-        if (memory is null)
-            return $"Nothing forgotten: there is no memory [{id}].";
-
-        db.Memories.Remove(memory);
-        await db.SaveChangesAsync();
-        return "Forgotten.";
-    }
-
-    // Ask OpenAI to merge the old summary with some older messages into one new summary.
-    private async Task<string> Summarize(string? summary, List<Message> older)
-    {
-        string transcript = string.Join("\n", older.Select(m => $"{m.Role}: {m.Text}"));
-        string input = $"Current summary:\n{summary ?? "(empty)"}\n\nOlder messages:\n{transcript}";
-
-        ChatCompletion completion = await client.CompleteChatAsync(
-            new SystemChatMessage(SummaryPrompt.Instructions),
-            new UserChatMessage(input));
-        return completion.Content[0].Text;
-    }
-
-    // Use the start of the first message as the conversation's title.
-    private static string MakeTitle(string message)
-    {
-        var text = message.Trim();
-        return text.Length <= 50 ? text : text[..50] + "…";
-    }
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 }

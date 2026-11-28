@@ -1,0 +1,27 @@
+[project]
+name = "alice-training"
+version = "0.1.0"
+description = "Offline training for ALICE's own model (stage 1: chat + tools, stage 2: her voice)."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "torch",
+    # Unsloth pins the transformers / trl / peft versions it works with, so those aren't listed here.
+    "unsloth>=2026.1",
+    "triton-windows; sys_platform == 'win32'",
+    "bitsandbytes",
+    "datasets",
+    "huggingface_hub[hf_xet]",
+    "tensorboard",
+]
+
+# PyTorch with CUDA 12.8: the first build line that supports the RTX 50 series (Blackwell).
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv]
+package = false

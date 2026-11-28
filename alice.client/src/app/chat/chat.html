@@ -1,15 +1,439 @@
+<!-- The whole page: the chat list on the left (☰ shows/hides it), the chat on the right. -->
+<div class="layout">
+@if (sidebarOpen()) {
+<app-sidebar [chats]="conversations()" [currentId]="conversationId()" [busy]="sending()"
+             (open)="openFromSidebar($event)" (newChat)="newChatFromSidebar()" (searchFor)="onSearch($event)"
+             (rename)="renameChat($event)" (remove)="deleteChat($event)" (closeList)="sidebarOpen.set(false)" />
+<!-- Phones: a dark backdrop behind the list; tapping it closes the list. -->
+<div class="backdrop" (click)="sidebarOpen.set(false)"></div>
+}
 <section>
+  <!-- Slim top bar: name on the left, Temporary chat in the middle, controls on the right.
+       brand and nav share the space equally, so the middle stays in the middle. -->
   <header>
-    <h1>A.L.I.C.E.</h1>
-    <p>Autonomous Layered Intelligence Coordination Engine</p>
+    <div class="brand">
+      <button type="button" class="menu" (click)="sidebarOpen.set(!sidebarOpen())"
+              [attr.aria-expanded]="sidebarOpen()" aria-label="Show or hide the chat list" title="Chats">☰</button>
+      <h1>A.L.I.C.E.</h1>
+      <p>Autonomous Layered Intelligence Coordination Engine</p>
+    </div>
+    <!-- Temporary chat: nothing is saved. Works with all three; switching who you talk to keeps it on. -->
+    <label class="toggle temporary-toggle">
+      <input type="checkbox" [checked]="temporary()" (change)="setTemporary($any($event.target).checked)" />
+      Temporary chat
+    </label>
+    <nav>
+      <!-- Who you're talking to. Picking the other one starts a new chat with them. -->
+      <div class="agent-picker" role="group" aria-label="Talk to">
+        <button type="button" [attr.aria-pressed]="agent() === 'alice'" [disabled]="sending()" (click)="setAgent('alice')">A.L.I.C.E.</button>
+        <!-- The number: cards in his nightly report still waiting for you (the "🧹 Daily inspection" chat). -->
+        <button type="button" [attr.aria-pressed]="agent() === 'dewey'" [disabled]="sending()" (click)="setAgent('dewey')"
+                [title]="deweyWaiting() ? deweyWaiting() + ' card(s) waiting in his Daily inspection chat' : ''">D.E.W.E.Y.@if (deweyWaiting()) { <span class="waiting">{{ deweyWaiting() }}</span>}</button>
+        <button type="button" [attr.aria-pressed]="agent() === 'claude'" [disabled]="sending()" (click)="setAgent('claude')">Claude</button>
+      </div>
+      <!-- The same controls for every agent, so the bar doesn't change when you switch. -->
+      <a routerLink="/memory">Memory</a>
+      <a routerLink="/journal">Journal</a>
+    </nav>
   </header>
-  <form (ngSubmit)="send()">
-    <input placeholder="How may I assist you?"
-           [value]="draft()"
-           (input)="draft.set($any($event.target).value)" />
-    <button type="submit" [disabled]="sending()">Send</button>
-  </form>
-  @for (msg of messages(); track $index) {
-  <p>{{ msg.text }} · {{ msg.time | date: 'shortTime' }}</p>
+
+  <!-- The message list scrolls; column-reverse keeps the newest message in view. -->
+  <!-- stage: holds the picture behind the messages. The picture doesn't scroll; the messages scroll over it. -->
+  <div class="stage">
+  <!-- This chat's picture (alice / dewey / claude in chat.css). Full on an empty chat, faint once you're talking. -->
+  <div class="art" [class]="'art ' + agent()" [class.faded]="messages().length > 0" aria-hidden="true"></div>
+  <main class="messages">
+    <div class="column" [class.empty]="messages().length === 0">
+      <!-- Welcome title, only on an empty chat (just decoration: disappears with the first message). -->
+      @if (messages().length === 0) {
+      <div class="welcome" [class]="agent()">
+        @if (agent() === 'dewey') {
+        <h2>D.E.W.E.Y.</h2>
+        <p>Data Entropy Warden, Efficiency Yield</p>
+        } @else if (agent() === 'claude') {
+        <h2>Claude</h2>
+        <p>Coding agent: reads, edits and runs A.L.I.C.E.'s code. Every edit and command asks you first.</p>
+        } @else {
+        <h2>A.L.I.C.E.</h2>
+        <p>Autonomous Layered Intelligence Coordination Engine</p>
+        }
+      </div>
+      }
+      @if (temporary()) {
+      <p class="notice">
+        @switch (agent()) {
+        @case ('dewey') { Temporary chat: nothing here is saved. (He can't inspect here: his cards need a saved chat.) }
+        @case ('claude') { Temporary chat: this chat isn't saved, but Claude's changes to files are real. }
+        @default { Temporary chat: nothing here is saved, and A.L.I.C.E.'s memory won't change. }
+        }
+      </p>
+      }
+      @for (msg of messages(); track $index) {
+      @if (msg.role !== 'user') {
+      <!-- A reply: A.L.I.C.E.'s, or D.E.W.E.Y.'s / Claude's (class "dewey" / "claude", with the name above it). -->
+      <article class="reply" [class.dewey]="msg.role === 'dewey'" [class.claude]="msg.role === 'claude'">
+        @if (msg.role !== 'alice') {
+        <small class="speaker">{{ agentName(msg.role) }}</small>
+        }
+        <!-- Tool trace: what A.L.I.C.E. used for this reply ("Web search ×2 · Read file ×3"), live and after reload.
+             Click it to see each use in order. -->
+        @if (msg.tools?.length) {
+        <details class="tool-trace">
+          <summary>{{ toolSummary(msg.tools) }}</summary>
+          <ol>
+            @for (t of msg.tools; track $index) {
+            <li>{{ t.label }}@if (t.detail) {<span class="tool-detail">{{ t.detail }}</span>}</li>
+            }
+          </ol>
+        </details>
+        }
+        <!-- Claude's work (only when A.L.I.C.E. used Claude). Plain HTML on purpose: style it in chat.css. -->
+        @if (msg.checklist?.length) {
+        <ul class="checklist">
+          @for (item of msg.checklist; track $index) {
+          <li [class]="item.status">
+            {{ item.status === 'completed' ? '✔' : item.status === 'in_progress' ? '◌' : '○' }} {{ item.text }}
+          </li>
+          }
+        </ul>
+        }
+        @for (part of groupWork(msg.work); track $index) {
+        @switch (part.kind) {
+        @case ('narration') {
+        <p class="narration">{{ part.text }}</p>
+        }
+        @case ('step') {
+        <div class="step">{{ part.text }}</div>
+        }
+        @case ('changes') {
+        <details class="changes">
+          <summary>
+            Edited {{ part.files.length }} file{{ part.files.length === 1 ? '' : 's' }}
+            <span class="added">+{{ part.added }}</span> <span class="removed">−{{ part.removed }}</span>
+          </summary>
+          @for (change of part.changes; track $index) {
+          <div class="change">
+            <strong>{{ change.file }}</strong>
+            <span class="added">+{{ change.added }}</span> <span class="removed">−{{ change.removed }}</span>
+            <div class="diff">
+              @for (line of change.diff.split('\n'); track $index) {
+              <div [class]="line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : ''">{{ line }}</div>
+              }
+            </div>
+          </div>
+          }
+        </details>
+        }
+        @case ('approval') {
+        @if (part.approval.kind === 'plan') {
+        <!-- "Plan first": Claude's plan (Markdown). Approve it, type changes you want, or reject it. -->
+        <div class="approval plan">
+          <strong>{{ part.approval.title }}</strong>
+          <div class="plan-text" [innerHTML]="part.approval.detail | markdown"></div>
+          @if (part.approval.state === 'waiting') {
+          <button type="button" class="primary" (click)="answer(part.approval, true)">Approve plan</button>
+          <button type="button" class="deny" (click)="answer(part.approval, false)">Reject</button>
+          <!-- (input)="true" just makes Angular re-check the page while you type, so the button below turns on. -->
+          <textarea #changes rows="2" placeholder="Or suggest changes to the plan…" (input)="true"
+                    (keydown.enter)="$event.preventDefault(); changes.value.trim() && answer(part.approval, false, false, changes.value)"></textarea>
+          <button type="button" (click)="answer(part.approval, false, false, changes.value)" [disabled]="!changes.value.trim()">Suggest changes</button>
+          } @else {
+          <small>
+            @switch (part.approval.state) {
+            @case ('approved') { Plan approved }
+            @case ('feedback') { You asked for changes: “{{ part.approval.feedback }}” }
+            @default { Plan rejected }
+            }
+          </small>
+          }
+        </div>
+        } @else {
+        <div class="approval">
+          <strong>{{ part.approval.title }}</strong>
+          <pre>{{ part.approval.detail }}</pre>
+          @if (part.approval.state === 'waiting') {
+          <button type="button" class="primary" (click)="answer(part.approval, true)">Approve</button>
+          @if (part.approval.file) {
+          <button type="button" (click)="answer(part.approval, true, true)">Approve all edits to {{ part.approval.file }}</button>
+          }
+          <button type="button" class="deny" (click)="answer(part.approval, false)">Deny</button>
+          } @else {
+          <small>
+            @switch (part.approval.state) {
+            @case ('approved') { Approved }
+            @case ('approved_file') { Approved: all edits to {{ part.approval.file }} for this task }
+            @default { Denied }
+            }
+          </small>
+          }
+        </div>
+        }
+        }
+        }
+        }
+        @if (!msg.text && sending() && $last) {
+        <!-- Waiting for A.L.I.C.E.'s first words: a spinner instead of an empty reply. -->
+        <div class="thinking" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          {{ msg.work?.length ? 'Working…' : 'Thinking…' }}
+          <span class="elapsed">{{ elapsed() }}</span>
+        </div>
+        } @else {
+        <div class="alice" [innerHTML]="msg.text | markdown" copyButtons></div>
+        }
+        <!-- D.E.W.E.Y.'s inspection cards: what he found, and Approve / Skip. Nothing changes until you approve.
+             Merge cards let you edit the combined fact first. Plain HTML on purpose: style it in chat.css. -->
+        @let replyIndex = $index;
+        @for (f of msg.findings; track f.id) {
+        <div class="finding" [class]="f.state">
+          <strong>{{ f.title }}</strong>
+          <p>{{ f.detail }}</p>
+          <ul>
+            @for (item of f.items; track $index) {
+            <li>{{ item.text || '(no name)' }}@if (item.newText) { → {{ item.newText }}}@if (item.size) { ({{ item.size }})}</li>
+            }
+          </ul>
+          @if (f.command && f.state === 'open') {
+          <!-- Disk cards: D.E.W.E.Y. never deletes files. You run these yourself (PowerShell), then click Done. -->
+          <pre class="finding-command">{{ f.command }}</pre>
+          <button type="button" (click)="copyCommand(f)">{{ copiedCommand() === f.id ? 'Copied ✓' : '⧉ Copy commands' }}</button>
+          }
+          @if (f.state === 'open') {
+          @let busy = f.working || sending();
+          @switch (f.action) {
+          @case ('merge_facts') {
+          <textarea #merged rows="2" [value]="f.suggestion ?? ''" aria-label="The combined fact"></textarea>
+          <button type="button" class="primary" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, merged.value)">Combine</button>
+          }
+          @case ('resolve_conflict') {
+          <!-- Two facts that may not both be true: keep one, or combine them (edit the text first). -->
+          <textarea #combined rows="2" [value]="f.suggestion ?? ''" aria-label="The combined fact"></textarea>
+          <button type="button" class="primary" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, undefined, 'keep_first')">Keep the first</button>
+          <button type="button" class="primary" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, undefined, 'keep_second')">Keep the second</button>
+          <button type="button" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, combined.value, 'combine')">Combine</button>
+          }
+          @case ('review_fact') {
+          <!-- A fact that may be out of date: still true, edit it (change the text, then Save), or delete it. -->
+          <textarea #edited rows="2" [value]="f.suggestion ?? ''" aria-label="The fact"></textarea>
+          <button type="button" class="primary" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, undefined, 'confirm')">Still true</button>
+          <button type="button" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, edited.value, 'edit')">Save edit</button>
+          <button type="button" class="deny" [disabled]="busy" (click)="answerFinding(replyIndex, f, true, undefined, 'delete')">Delete</button>
+          }
+          @case ('open_chat') {
+          <button type="button" class="primary" [disabled]="sending()" (click)="openFromCard(f.items[0].id)">Open chat</button>
+          }
+          @case ('note') {
+          }
+          @default {
+          <button type="button" class="primary" [disabled]="busy" (click)="answerFinding(replyIndex, f, true)">
+            {{ f.action === 'delete_facts' ? 'Delete copies' : f.action === 'delete_chats' ? 'Delete chats'
+               : f.action === 'check_removed' ? 'Done, check it' : 'Rename' }}
+          </button>
+          }
+          }
+          <!-- Skip = "not a problem": he won't show this card again (unless what it's about changes). -->
+          <button type="button" [disabled]="busy" (click)="answerFinding(replyIndex, f, false)"
+                  title="Not a problem: D.E.W.E.Y. won't show this again">
+            {{ f.action === 'open_chat' || f.action === 'note' ? 'Dismiss' : 'Skip' }}
+          </button>
+          } @else {
+          <small>{{ f.state === 'done' ? '✔ ' + f.result : 'Skipped: he won\'t show this again' }}</small>
+          }
+          @if (f.error) {
+          <p class="finding-error" role="alert">{{ f.error }}</p>
+          }
+        </div>
+        }
+        <!-- Claude's second opinion: shown when Claude added something to A.L.I.C.E.'s answer or disagreed.
+             It arrives before A.L.I.C.E. writes her answer, so it waits until she has finished: Claude adds to her reply. -->
+        @if (msg.secondOpinion && !(sending() && $last)) {
+        @let op = msg.secondOpinion;
+        <aside class="second-opinion" [class.disagree]="op.verdict === 'disagree'">
+          <p class="second-opinion-title">{{ op.verdict === 'disagree' ? 'Claude disagrees' : 'Claude adds' }}</p>
+          <p>{{ op.note }}</p>
+          @if (op.points.length) {
+          <details>
+            <summary>Details ({{ op.points.length }})</summary>
+            <ul>
+              @for (p of op.points; track $index) {
+              <li>
+                <span class="severity {{ p.severity }}">{{ p.severity }}</span>
+                <strong>{{ p.claim }}</strong>: {{ p.issue }}
+                @if (p.howToCheck) {
+                <small>How to check: {{ p.howToCheck }}</small>
+                }
+              </li>
+              }
+            </ul>
+          </details>
+          }
+        </aside>
+        }
+        <!-- Undo Claude's file changes from this reply (only once Claude has finished). After undoing,
+             the button goes away and a "↩ …undone…" line at the end of the reply says what happened. -->
+        @if (msg.undo && msg.undo.state !== 'done' && !(sending() && $last)) {
+        <div class="undo">
+          @switch (msg.undo.state) {
+          @case ('available') {
+          <button type="button" (click)="askUndo($index)">
+            ↩ Undo Claude's changes ({{ msg.undo.files.length }} file{{ msg.undo.files.length === 1 ? '' : 's' }})
+          </button>
+          }
+          @case ('confirm') {
+          <p>{{ undoDescription(msg.undo.files) }} Files changed again since Claude finished are left alone.</p>
+          <button type="button" class="primary" (click)="confirmUndo($index)">Yes, undo</button>
+          <button type="button" (click)="cancelUndo($index)">Cancel</button>
+          }
+          @case ('working') {
+          <p role="status">Undoing…</p>
+          }
+          }
+          @if (msg.undo.error) {
+          <p class="undo-error" role="alert">{{ msg.undo.error }}</p>
+          }
+        </div>
+        }
+        @if (msg.imageUrl) {
+        <!-- Click to see it full screen, with Copy and Save. -->
+        <button type="button" class="image-button" (click)="viewImage(msg.imageUrl)" title="View full size">
+          <img [src]="msg.imageUrl" alt="Image created by A.L.I.C.E." />
+        </button>
+        }
+        @if (rewriting() === $index) {
+        <!-- ✏️ Rewrite: how she should have said it. Only her training sees it; the chat keeps her original.
+             Ctrl+Enter saves, Esc cancels. -->
+        <div class="edit-box rewrite-box">
+          <small>How should she have said it? Only her voice training uses this. The chat keeps her original.</small>
+          <textarea [value]="rewriteDraft()" (input)="rewriteDraft.set($any($event.target).value)"
+                    (keydown)="onRewriteKeydown($event)" aria-label="Rewrite her reply"></textarea>
+          <div class="message-actions">
+            @if (msg.voice) {
+            <button type="button" (click)="removeVoice($index)" title="She won't learn from this reply">Remove mark</button>
+            }
+            <button type="button" (click)="cancelRewrite()">Cancel</button>
+            <button type="button" class="primary" (click)="saveRewrite()" [disabled]="!rewriteDraft().trim()">Save rewrite</button>
+          </div>
+        </div>
+        }
+        @if (voiceError()?.index === $index) {
+        <p class="voice-error" role="alert">{{ voiceError()?.text }}</p>
+        }
+        <div class="message-actions">
+          <!-- Copy and Regenerate once she has finished (Regenerate only on her newest reply). -->
+          @if (msg.text && !(sending() && $last)) {
+          <button type="button" (click)="copyReply($index)" title="Copy this reply">{{ copied() === $index ? 'Copied ✓' : '⧉ Copy' }}</button>
+          @if ($last && canAnswerAgain($index - 1)) {
+          <button type="button" (click)="regenerate($index)" title="Answer again">↻ Regenerate</button>
+          }
+          }
+          <!-- Her voice (stage 2 training): 👍 only on her own model's replies; ✏️ on any saved reply without tools. -->
+          @if (canMarkVoice($index)) {
+          @if (msg.ownModel) {
+          <button type="button" [class.marked]="msg.voice?.kind === 'approved'" [attr.aria-pressed]="msg.voice?.kind === 'approved'"
+                  (click)="toggleApprove($index)" title="Sounds like her: she learns from this reply in her voice training">
+            👍 {{ msg.voice?.kind === 'approved' ? 'Sounds like her ✓' : 'Sounds like her' }}
+          </button>
+          }
+          <button type="button" [class.marked]="msg.voice?.kind === 'rewritten'" (click)="startRewrite($index)"
+                  title="Write how she should have said it: she learns from your version">
+            ✏️ {{ msg.voice?.kind === 'rewritten' ? 'Rewritten ✓' : 'Rewrite' }}
+          </button>
+          }
+          <small class="time">{{ msg.time | date: 'shortTime' }}</small>
+        </div>
+      </article>
+      } @else {
+      <article class="user">
+        @if (msg.attachments?.length) {
+        <!-- Files you attached: images as small pictures, other files as name chips. Click to open. -->
+        <div class="attachments">
+          @for (file of msg.attachments; track $index) {
+          @if (file.contentType.startsWith('image/')) {
+          <button type="button" class="image-button" (click)="viewImage(file.url, file.name)" title="View full size"><img class="thumb" [src]="file.url" [alt]="file.name" /></button>
+          } @else {
+          <a class="file-chip" [href]="file.url" [attr.download]="file.name">📄 {{ file.name }}</a>
+          }
+          }
+        </div>
+        }
+        @if (editing() === $index) {
+        <!-- Editing your message: Enter (or "Save & send") sends it again, Esc cancels. -->
+        <div class="edit-box">
+          <textarea [value]="editDraft()" (input)="editDraft.set($any($event.target).value)"
+                    (keydown)="onEditKeydown($event)" aria-label="Edit your message"></textarea>
+          @if (messagesAfter($index) > 0) {
+          <small>Sending removes the {{ messagesAfter($index) }} message{{ messagesAfter($index) === 1 ? '' : 's' }} after this one, and A.L.I.C.E. answers again.</small>
+          }
+          <div class="message-actions">
+            <button type="button" (click)="cancelEdit()">Cancel</button>
+            <button type="button" class="primary" (click)="saveEdit()" [disabled]="!editDraft().trim() && !msg.attachments?.length">Save &amp; send</button>
+          </div>
+        </div>
+        } @else {
+        @if (msg.text) {
+        <p class="bubble">{{ msg.text }}</p>
+        }
+        @if (msg.imageUrl) {
+        <!-- Click to see it full screen, with Copy and Save. -->
+        <button type="button" class="image-button" (click)="viewImage(msg.imageUrl)" title="View full size">
+          <img [src]="msg.imageUrl" alt="Image created by A.L.I.C.E." />
+        </button>
+        }
+        <div class="message-actions">
+          @if (canAnswerAgain($index)) {
+          <button type="button" (click)="startEdit($index)" title="Edit and send again">✎ Edit</button>
+          }
+          <small class="time">{{ msg.time | date: 'shortTime' }}</small>
+        </div>
+        }
+      </article>
+      }
+      }
+    </div>
+  </main>
+  </div>
+
+  <!-- Input bar pinned to the bottom. Enter sends, Shift+Enter adds a new line. -->
+  <!-- Files waiting to be sent, each with a × to remove it. -->
+  @if (pending().length || attachError()) {
+  <div class="pending">
+    @for (file of pending(); track $index) {
+    <div class="pending-item">
+      @if (file.contentType.startsWith('image/')) {
+      <img class="thumb" [src]="file.dataUrl" [alt]="file.name" />
+      } @else {
+      <span class="file-chip">📄 {{ file.name }}</span>
+      }
+      <button type="button" class="remove" (click)="removeAttachment($index)" [attr.aria-label]="'Remove ' + file.name">×</button>
+    </div>
+    }
+    @if (attachError()) {
+    <p class="attach-error" role="alert">{{ attachError() }}</p>
+    }
+  </div>
   }
+
+  <!-- Drop files anywhere on the bar, paste a screenshot with Ctrl+V, or click +. -->
+  <form (ngSubmit)="send()" (dragover)="$event.preventDefault()" (drop)="onDrop($event)">
+    <button type="button" class="attach" (click)="picker.click()" aria-label="Attach files" title="Attach files">+</button>
+    <input #picker type="file" multiple hidden [accept]="acceptedFiles" (change)="onFilesPicked(picker)" />
+    <textarea #messageBox rows="1"
+              [placeholder]="agent() === 'dewey' ? 'What needs organizing?' : agent() === 'claude' ? 'What should Claude work on?' : 'How may I assist you?'"
+              [value]="draft()"
+              (input)="draft.set($any($event.target).value)"
+              (keydown)="onKeydown($event)"
+              (paste)="onPaste($event)"></textarea>
+    <!-- While A.L.I.C.E. is replying, Send becomes Stop (Esc does the same). -->
+    @if (sending()) {
+    <button type="button" class="stop" (click)="stop()" aria-label="Stop" title="Stop (Esc)">Stop</button>
+    } @else {
+    <button type="submit" [disabled]="!draft().trim() && pending().length === 0" aria-label="Send">Send</button>
+    }
+  </form>
 </section>
+
+<!-- The full-screen image viewer, while an image is open. -->
+@if (viewing(); as image) {
+<app-image-viewer [image]="image" (closed)="viewing.set(null)" />
+}
+</div>

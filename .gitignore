@@ -486,3 +486,6 @@ $RECYCLE.BIN/
 .env.*
 *.pem
 *.key
+
+# Copies of chat attachments that ALICE saves for Claude to open
+.alice-uploads/

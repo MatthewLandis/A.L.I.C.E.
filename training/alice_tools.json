@@ -1,0 +1,96 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "save_memory",
+      "description": "Save a NEW long-term fact about the user so you remember it in future conversations. Use it for lasting things like their name, preferences, projects, or important details. Do not save small talk. Before saving, check your memory list: if a fact on the same topic already exists (even worded differently), use update_memory to combine or correct it instead.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "fact": { "type": "string", "description": "One short fact, written about the user. Example: \"User's name is Matt\"." }
+        },
+        "required": ["fact"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "update_memory",
+      "description": "Replace a fact you already remember when the user corrects or changes it, or to combine it with new related information. Example: you remember [2] \"User's favorite color is blue\" and the user says it is now green: call this with id 2 and the new fact.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "description": "The number in [brackets] in front of the fact to replace." },
+          "fact": { "type": "string", "description": "The corrected fact, written about the user." }
+        },
+        "required": ["id", "fact"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "forget_memory",
+      "description": "Delete a fact you remember when the user asks you to forget it, or when it is no longer true and there is nothing to replace it with. If the fact just changed, use update_memory instead. Set erase to true ONLY when the user asks to erase, wipe, or completely delete it: then the original messages and summaries that mention it are erased too.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "description": "The number in [brackets] in front of the fact to delete." },
+          "erase": { "type": "boolean", "description": "true = also erase the original messages and summaries. false = just forget the fact." }
+        },
+        "required": ["id", "erase"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_history",
+      "description": "Search all past conversations with the user (including older parts of this one that you only see as a summary). Use it when the user refers to something discussed before that is not in your saved facts or the recent messages, e.g. \"that Angular bug we fixed\" or \"what did I say about X\". It matches both exact words and meaning, so describe what you're looking for in a few words (e.g. \"login problem on the website\"). If nothing is found, try different words once, then say you could not find it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "What to look for, in a few words, e.g. \"angular proxy error\"." }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "erase_history",
+      "description": "Erase a piece of information from all stored messages and conversation summaries, when the user asks you to erase, wipe, or delete something they said (e.g. a code, an address, a private detail). Only the words that reveal it are replaced with [erased]. If the information is ALSO in your saved facts, use forget_memory with erase = true instead (that removes the fact and erases the history).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "information": { "type": "string", "description": "What to erase, described clearly, e.g. \"the user's locker code 4321\"." }
+        },
+        "required": ["information"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_own_files",
+      "description": "Look at your own project's files (read-only): list a folder, or read a text file. Use it to explain what you can do and how you work. Paths are relative to your project folder, e.g. \"\" (the top), \"ALICE.Server/Services\", \"ALICE.Server/Brain/Identity/self.md\". Settings files with keys, the user's attachments, and build folders can't be read.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": { "type": "string", "enum": ["list", "read"], "description": "list = the folders and files in a folder; read = the text of one file." },
+          "path": { "type": "string", "description": "Folder or file, relative to your project folder. Use \"\" for the top." },
+          "start_line": { "type": "integer", "description": "For read: the line to start at (1 = the beginning). Long files are cut off; the reply says where to continue." }
+        },
+        "required": ["action", "path", "start_line"],
+        "additionalProperties": false
+      }
+    }
+  }
+]

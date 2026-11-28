@@ -1,0 +1,98 @@
+<section>
+  <header>
+    <h1>Journal</h1>
+    <p>What A.L.I.C.E. wrote about each day and each week</p>
+  </header>
+  <a routerLink="/">Back to chat</a>
+
+  @if (message()) {
+  <p>{{ message() }}</p>
+  }
+
+  <!-- How her disagreements ended over the last 7 days: what her weekly reflection will look at. -->
+  @if (week(); as w) {
+  <div class="week">
+    <h2>Disagreements this week: {{ w.total }}</h2>
+    @if (w.total > 0) {
+    <ul>
+      @for (key of outcomeKeys; track key) {
+      @if (w.byOutcome[key] > 0) {
+      <li [class]="key" [title]="outcomes[key].meaning">{{ outcomes[key].label }}: {{ w.byOutcome[key] }}</li>
+      }
+      }
+    </ul>
+    }
+  </div>
+  }
+
+  <!-- Her weekly reflections: what she made of each week, and whether she changed her personality (self.md). -->
+  @for (r of reflections(); track r.id) {
+  <article class="entry reflection">
+    <header>
+      <h2>Week of {{ asDate(r.weekStart) | date: 'MMMM d' }} – {{ asDate(r.weekEnd) | date: 'MMMM d' }}</h2>
+      <small>weekly reflection · read {{ r.entryCount }} journal entries</small>
+    </header>
+
+    <div class="alice journal-text" [innerHTML]="r.text | markdown"></div>
+
+    @if (r.changed) {
+    <p><strong>She changed her personality (self.md):</strong> {{ r.reason }}</p>
+    <details>
+      <summary>Before and after</summary>
+      <h3>Before</h3>
+      <pre>{{ r.before }}</pre>
+      <h3>After</h3>
+      <pre>{{ r.after }}</pre>
+    </details>
+    @if (r.isCurrent) {
+    <button type="button" (click)="undo(r)" [disabled]="undoing() !== null">
+      {{ undoing() === r.id ? 'Undoing…' : 'Undo this change' }}
+    </button>
+    } @else {
+    <p><small>self.md has changed again since.</small></p>
+    }
+    } @else if (r.reason) {
+    <p><small>{{ r.reason }}</small></p>
+    } @else {
+    <p><small>She didn't change her personality this week.</small></p>
+    }
+  </article>
+  }
+
+  @for (entry of entries(); track entry.day) {
+  <article class="entry">
+    <header>
+      <h2>{{ asDate(entry.day) | date: 'EEEE, MMMM d' }}</h2>
+      <small>
+        read {{ entry.messageCount }} of your messages · written {{ entry.createdAt | date: 'short' }}
+      </small>
+      <button type="button" (click)="rewrite(entry)" [disabled]="rewriting() !== null">
+        {{ rewriting() === entry.day ? 'Writing…' : 'Rewrite' }}
+      </button>
+    </header>
+
+    <!-- Her entry is Markdown (## headings, - bullets); the pipe turns it into HTML. "alice" reuses the
+         reply styles in styles.css; journal-text (also in styles.css) makes her headings smaller. -->
+    <div class="alice journal-text" [innerHTML]="entry.text | markdown"></div>
+
+    @if (entry.disagreements?.length) {
+    <h3>Disagreements</h3>
+    @for (d of entry.disagreements; track d.id) {
+    <div class="disagreement">
+      <p>
+        <strong>{{ d.topic }}</strong> · with {{ d.with === 'user' ? 'you' : 'Claude' }} ·
+        <span [class]="d.outcome" [title]="outcomes[d.outcome].meaning">{{ outcomes[d.outcome].label }}</span>
+      </p>
+      <p>A.L.I.C.E.: {{ d.herPosition }}</p>
+      <p>{{ d.with === 'user' ? 'You' : 'Claude' }}: {{ d.theirPosition }}</p>
+      <p><small>Why: {{ d.why }}</small></p>
+    </div>
+    }
+    }
+  </article>
+  } @empty {
+  @if (!loading()) {
+  <p>No journal entries yet. A.L.I.C.E. writes one after each day you talk to her.</p>
+  }
+  }
+</section>
