@@ -49,6 +49,8 @@ public class DeweyChatTests
         Assert.Equal("Spotless. Suspiciously spotless.", reply.Text);   // think markers hidden, like hers
         Assert.Equal("dewey:v1", ollama.Body!["model"]!.GetValue<string>());   // not ALICE's model
         Assert.Equal(8_192, ollama.Body["options"]!["num_ctx"]!.GetValue<int>());
+        Assert.Equal(150, ollama.Body["options"]!["num_predict"]!.GetValue<int>());   // loop guards
+        Assert.Equal(1.15, ollama.Body["options"]!["repeat_penalty"]!.GetValue<double>());
         Assert.Null(ollama.Body["tools"]);   // no tools: he can't change anything yet
 
         var messages = ollama.Body["messages"]!.AsArray();
@@ -62,6 +64,67 @@ public class DeweyChatTests
         Assert.Equal("How messy is her memory?", messages[2]!["content"]!.GetValue<string>());
         Assert.Equal((120, 9), (reply.InputTokens, reply.OutputTokens));
     }
+
+    [Fact]
+    public async Task His_examples_are_a_practice_conversation_not_part_of_his_instructions()
+    {
+        using var db = Test.Db();
+        var chat = new Conversation { Agent = Conversation.Dewey };
+        db.Conversations.Add(chat);
+        await db.SaveChangesAsync();
+        db.Messages.Add(new Message { ConversationId = chat.Id, Role = "user", Text = "say something" });
+        await db.SaveChangesAsync();
+
+        var (dewey, ollama) = Make(db, "CHAOS.", """
+            You are DEWEY. Only order matters.
+
+            ## How you sound
+            User: hi
+            DEWEY: Is everything in its place?
+
+            User: tell me a fun fact
+            DEWEY: A sorted list is a happy list.
+            """);
+        await dewey.Answer(chat.Id, null, CancellationToken.None);
+
+        var sent = ollama.Body!["messages"]!.AsArray()
+            .Select(m => (m!["role"]!.GetValue<string>(), m["content"]!.GetValue<string>())).ToList();
+        Assert.DoesNotContain("How you sound", sent[0].Item2);   // instructions: the personality only
+        Assert.StartsWith("You are DEWEY. Only order matters.", sent[0].Item2);
+        Assert.Contains("<reference_data>", sent[1].Item2);   // the facts, then the examples
+        Assert.Equal(("user", ChatPipeline.VoiceExamplesNote), sent[2]);
+        Assert.Equal(
+            [("user", "hi"), ("assistant", "Is everything in its place?"),
+             ("user", "tell me a fun fact"), ("assistant", "A sorted list is a happy list."),
+             ("user", "say something")],
+            sent.Skip(3).ToList());
+    }
+
+    [Fact]
+    public async Task An_afterthought_after_two_empty_lines_is_cut()
+    {
+        using var db = Test.Db();
+        var chat = new Conversation { Agent = Conversation.Dewey };
+        db.Conversations.Add(chat);
+        await db.SaveChangesAsync();
+
+        var (dewey, _) = Make(db, "<think>\n\n</think>\n\nFour, neatly filed!\n</think>\n\nI will remember this.");
+        var streamed = new System.Text.StringBuilder();
+        DeweyReply reply = await dewey.Answer(chat.Id, t => { streamed.Append(t); return Task.CompletedTask; },
+            CancellationToken.None);
+
+        Assert.Equal("Four, neatly filed!", reply.Text);
+        Assert.DoesNotContain("remember", streamed.ToString());   // never shown, not even briefly
+    }
+
+    [Theory]
+    [InlineData("Paris. Filed under P.", "Paris. Filed under P.")]
+    [InlineData("One.\n\nTwo paragraphs are fine.", "One.\n\nTwo paragraphs are fine.")]
+    [InlineData("Done!\n\n\nOkay.", "Done!")]
+    [InlineData("Nothing delights me more.\n think", "Nothing delights me more.")]
+    [InlineData("I think so.", "I think so.")]   // the real word stays
+    public void Only_text_after_two_empty_lines_is_cut(string text, string kept) =>
+        Assert.Equal(kept, DeweyChat.CutAfterthought(text));
 
     [Fact]
     public async Task He_only_reads_his_own_chat()

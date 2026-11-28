@@ -11,8 +11,11 @@ public record VoiceExample(string User, string Alice)
 
     // Reads the "User: ..." / "ALICE: ..." lines under the Heading, up to the next "## " section.
     // A reply can span several lines; it ends at the next "User:" line.
-    public static List<VoiceExample> Parse(string? self)
+    // speaker: whose replies they are ("ALICE" in self.md, "DEWEY" in dewey.md). Alice holds that speaker's reply.
+    // max: how many to keep (ALICE: Max; DEWEY has more, his model needs them and they cost nothing).
+    public static List<VoiceExample> Parse(string? self, string speaker = "ALICE", int max = Max)
     {
+        string label = speaker + ":";
         var examples = new List<VoiceExample>();
         if (string.IsNullOrWhiteSpace(self))
             return examples;
@@ -24,7 +27,7 @@ public record VoiceExample(string User, string Alice)
         string? user = null, alice = null;
         void Flush()
         {
-            if (!string.IsNullOrWhiteSpace(user) && !string.IsNullOrWhiteSpace(alice) && examples.Count < Max)
+            if (!string.IsNullOrWhiteSpace(user) && !string.IsNullOrWhiteSpace(alice) && examples.Count < max)
                 examples.Add(new VoiceExample(user.Trim(), alice.Trim()));
             user = alice = null;
         }
@@ -37,8 +40,8 @@ public record VoiceExample(string User, string Alice)
                 Flush();
                 user = line[5..];
             }
-            else if (line.StartsWith("ALICE:", StringComparison.OrdinalIgnoreCase) && user is not null)
-                alice = line[6..];
+            else if (line.StartsWith(label, StringComparison.OrdinalIgnoreCase) && user is not null)
+                alice = line[label.Length..];
             else if (alice is not null)
                 alice += "\n" + line;   // a reply can span several lines
             else if (user is not null && line.Trim().Length > 0)
