@@ -1,11 +1,14 @@
 import { Component, ElementRef, computed, inject, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router'; // the Memory and Journal links
 import { ConversationInfo } from '../interfaces/interfaces';
 
-// The list of past chats on the left: New chat, search, and each chat with Rename and Delete.
+// The list of past chats on the left: her name, New chat, search, each chat with Rename and Delete,
+// and the Memory and Journal links at the bottom.
 // It only shows things and reports what you did (the outputs below); the chat page talks to the server.
 //   <app-sidebar [chats]="conversations()" [currentId]="conversationId()" (open)="openChat($event)" … />
 @Component({
   selector: 'app-sidebar',
+  imports: [RouterLink],
   templateUrl: './sidebar.html',
   styleUrl: './sidebar.css',
 })
@@ -20,7 +23,7 @@ export class Sidebar {
   readonly searchFor = output<string>();                          // you typed in the search box
   readonly rename = output<{ id: number; title: string }>();
   readonly remove = output<number>();                             // you confirmed Delete
-  readonly closeList = output<void>();                            // × (phones)
+  readonly closeList = output<void>();                            // « (hide the list)
 
   private readonly host = inject(ElementRef<HTMLElement>).nativeElement as HTMLElement;
 

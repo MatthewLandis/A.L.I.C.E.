@@ -1,31 +1,36 @@
-/* All of ALICE's colors live here. Change one value and it updates everywhere.
-   One white/light theme everywhere — no dark mode, even if the OS is dark. */
+/* All of A.L.I.C.E.'s colors live here. Change one value and it updates everywhere.
+   One dark theme everywhere (chat, Memory, Journal), whatever the OS uses. */
 :root {
-  color-scheme: light; /* native inputs, buttons and scrollbars stay light too */
-  --bg: #ffffff;
-  --surface: #f5f5f5; /* user bubbles, cards, input box */
-  --surface-strong: #e6e6e6; /* hover */
-  --border: #d9d9d9;
-  --text: #1a1a1a;
-  --text-faded: #5f5f5f; /* still 6:1 contrast on white */
-  --accent: #1a1a1a; /* Send + Approve buttons */
-  --accent-text: #ffffff;
+  color-scheme: dark; /* native inputs, buttons and scrollbars are dark too */
+  --bg: #15171b;
+  --bg-deep: #101216; /* the chat list, a shade darker than the page */
+  --bg-glow: #24272e; /* the soft light behind the picture */
+  --surface: #1f2228; /* user bubbles, cards, input box */
+  --surface-strong: #2d3139; /* hover */
+  --border: #3b4049;
+  --line: #8b919c; /* brighter outlines: the chosen agent, New chat, the message box */
+  --text: #f1f2f4;
+  --text-faded: #a7adb8; /* still 7:1 contrast on --bg */
+  --accent: #ffffff; /* Send + Approve buttons */
+  --accent-text: #15171b;
   /* The only colors left: diff lines and Deny, where color carries meaning. */
-  --green: #1a7f37;
-  --green-bg: #eef7f0;
-  --red: #b42318;
-  --red-bg: #fbeeed;
-  --blue: #0969da; /* "+N lines added" counts */
-  --code-bg: #f7f7f7;
-  --title: #1a1a1a; /* the "A.L.I.C.E." name */
-  /* Code colors in ALICE's replies (all readable on --code-bg). */
-  --code-keyword: #cf222e;  /* if, const, return, class */
-  --code-string: #0a3069;   /* "text" */
-  --code-number: #0550ae;   /* 42, true, null */
-  --code-comment: #57606a;  /* // comments */
-  --code-function: #8250df; /* names of functions and classes */
-  --code-type: #953800;     /* built-in types and names: string, Console */
-  --code-tag: #116329;      /* HTML tags, CSS selectors */
+  --green: #7ee787;
+  --green-bg: #17301f;
+  --red: #ff8f87;
+  --red-bg: #3a1d1f;
+  --blue: #79b8ff; /* "+N lines added" counts */
+  --code-bg: #101216;
+  --title: #ffffff; /* the "A.L.I.C.E." name */
+  /* The big greeting and page titles: an elegant serif that's already in Windows (Georgia elsewhere). */
+  --serif: "Sitka Display", "Sitka Text", Constantia, Georgia, serif;
+  /* Code colors in A.L.I.C.E.'s replies (all readable on --code-bg). */
+  --code-keyword: #ff7b72;  /* if, const, return, class */
+  --code-string: #a5d6ff;   /* "text" */
+  --code-number: #79c0ff;   /* 42, true, null */
+  --code-comment: #9aa4b1;  /* // comments */
+  --code-function: #d2a8ff; /* names of functions and classes */
+  --code-type: #ffa657;     /* built-in types and names: string, Console */
+  --code-tag: #7ee787;      /* HTML tags, CSS selectors */
 }
 
 * {
@@ -44,6 +49,7 @@ body {
 
 button,
 input,
+textarea,
 select {
   font: inherit;
   color: inherit;

@@ -1,23 +1,29 @@
-/* The chat list on the left. Plain styles to start from; restyle freely. */
+/* The chat list on the left. */
 :host {
   display: block;
+  flex: none;
   height: 100%;
 }
 
 aside {
   display: flex;
   flex-direction: column;
-  width: 260px;
+  width: 290px;
   height: 100%;
   border-right: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--bg-deep);
 }
 
-.top {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px;
+/* The small line icons here, drawn in the color of the text next to them. */
+svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 button {
@@ -28,12 +34,53 @@ button {
   cursor: pointer;
 }
 
-.new {
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* ---- Her name: as tall as the top bar, so the two line up ---- */
+.brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 84px;
+  padding: 0 12px 0 32px; /* in line with the chat names below */
+}
+
+.name {
   flex: 1;
-  padding: 8px 12px;
+  color: var(--title);
+  font-size: 1.2rem;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+
+/* « is quiet until you point at the list (always visible on touch screens, see below). */
+.close {
+  flex: none;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
-  text-align: left;
-  font-size: 0.9rem;
+  font-size: 1.2rem;
+  opacity: 0;
+}
+
+aside:hover .close,
+.close:focus-visible {
+  opacity: 1;
+}
+
+.new {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  margin: 8px 20px 20px;
+  padding: 11px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-weight: 600;
 }
 
 .new:hover,
@@ -41,42 +88,44 @@ button {
   background: var(--surface-strong);
 }
 
-button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-/* × only on phones (where the list covers the chat). */
-.close {
-  display: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  font-size: 1.2rem;
-}
-
+/* ---- Search: the magnifying glass sits inside the box, on its left ---- */
 .search {
-  padding: 0 8px 8px;
+  position: relative;
+  flex: none;
+  margin: 0 20px 12px;
+}
+
+.search svg {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 18px;
+  height: 18px;
+  color: var(--text-faded);
+  transform: translateY(-50%);
+  pointer-events: none; /* clicks go through it to the box */
 }
 
 .search input {
   width: 100%;
-  padding: 6px 10px;
+  padding: 9px 12px 9px 44px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  font: inherit;
-  font-size: 0.875rem;
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.9rem;
 }
 
+/* ---- The chats ---- */
 nav {
   flex: 1;
-  overflow-y: auto; /* the list scrolls, the top stays */
-  padding: 0 8px 16px;
+  overflow-y: auto; /* the list scrolls, the top and bottom stay */
+  padding: 0 20px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 
 h3 {
-  margin: 12px 8px 4px;
+  margin: 12px 12px 4px;
   color: var(--text-faded);
   font-size: 0.75rem;
   font-weight: 600;
@@ -102,15 +151,23 @@ li.current {
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 8px 12px;
   text-align: left;
-  font-size: 0.875rem;
+  font-size: 0.925rem;
 }
 
 .title {
   overflow: hidden;
   text-overflow: ellipsis; /* long names end in "…" */
   white-space: nowrap;
+}
+
+/* "D.E.W.E.Y." / "Claude" before the name of their chats. */
+.agent-tag {
+  margin-right: 0.3em;
+  color: var(--text-faded);
+  font-size: 0.75em;
+  font-weight: bold;
 }
 
 /* While searching: the matching text, up to 2 lines (so the word you searched for is visible). */
@@ -125,21 +182,27 @@ li.current {
   line-height: 1.4;
 }
 
-/* ✎ and 🗑 show when you point at a chat (always on touch screens). */
+/* ✎ and 🗑 show when you point at a chat (always on touch screens). Until then they take no room,
+   so the name gets the whole line. (Not display: none: the Tab key can still reach them.) */
 .actions {
   display: flex;
-  opacity: 0;
+  width: 0;
+  overflow: hidden;
 }
 
 li:hover .actions,
 li.current .actions,
 .actions:focus-within {
-  opacity: 1;
+  width: auto;
 }
 
 @media (hover: none) {
-  .actions {
+  .close {
     opacity: 1;
+  }
+
+  .actions {
+    width: auto;
   }
 }
 
@@ -161,7 +224,7 @@ li.current .actions,
   padding: 5px 8px;
   border: 1px solid var(--accent);
   border-radius: 6px;
-  font: inherit;
+  background: var(--surface);
   font-size: 0.875rem;
 }
 
@@ -187,20 +250,40 @@ li.current .actions,
 .confirm .danger {
   border-color: var(--red);
   background: var(--red);
-  color: #fff;
+  color: var(--bg);
 }
 
 .empty {
-  padding: 12px 8px;
+  padding: 12px;
   color: var(--text-faded);
   font-size: 0.875rem;
 }
 
-@media (max-width: 767px) {
-  .close {
-    display: block;
-  }
+/* ---- Memory and Journal, under a line that fades out at both ends ---- */
+.pages {
+  position: relative;
+  flex: none;
+  padding: 16px 20px 24px;
 }
 
-/* DEWEY's chats in the list (minimal). */
-.agent-tag { font-size: 0.75em; font-weight: bold; margin-right: 0.3em; }
+.pages::before {
+  content: "";
+  position: absolute;
+  inset: 0 20px auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--line), transparent);
+}
+
+.pages a {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 11px 16px;
+  border-radius: 10px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.pages a:hover {
+  background: var(--surface-strong);
+}

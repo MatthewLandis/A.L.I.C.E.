@@ -1,13 +1,13 @@
 import { Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common'; // step 1: bring DatePipe into this file
 import { FormsModule } from '@angular/forms'; // gives <form> the (ngSubmit) event, which stops the page reload
-import { RouterLink } from '@angular/router'; // lets the HTML link to the Memory page
 import { Subject, Subscription, debounceTime, defer, finalize, retry, switchMap } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons, copyText } from './copy-buttons';
 import { Sidebar } from './sidebar';
+import { AgentIcon } from './agent-icon';
 import { ImageViewer, ViewedImage } from './image-viewer';
 import { applyAgentEvent, groupWork, isAgentEvent, toolSummary, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
@@ -16,11 +16,16 @@ import { Agent, Approval, ChatMessage, ChatRequest, Finding, ConversationInfo, P
 // The browser remembers which chat you were in under this name, so a reload can reopen it.
 const SAVED_CHAT_KEY = 'alice.conversationId';
 
+// Who A.L.I.C.E. greets on the start screen.
+const USER_NAME = 'Matthew';
+
 @Component({
   selector: 'app-chat',
-  imports: [DatePipe, FormsModule, MarkdownPipe, RouterLink, CopyButtons, Sidebar, ImageViewer], // step 2: hands them to the HTML
+  imports: [DatePipe, FormsModule, MarkdownPipe, CopyButtons, Sidebar, AgentIcon, ImageViewer], // step 2: hands them to the HTML
   templateUrl: './chat.html',
-  styleUrl: './chat.css',
+  styleUrls: ['./chat.css', './cards.css'],
+  // Coming back to the page: check the time again, so it doesn't still say "Good morning" in the evening.
+  host: { '(window:focus)': 'hour.set(currentHour())' },
 })
 export class Chat {
   private readonly chat = inject(ChatService); //connects to ChatService
@@ -34,6 +39,13 @@ export class Chat {
   readonly conversations = signal<ConversationInfo[]>([]); // past chats, newest first
   readonly temporary = signal(false); // true = nothing is saved, memory can't change
   readonly agent = signal<Agent>('alice'); // who this chat is with (the ALICE | DEWEY | Claude buttons)
+
+  // The big greeting on the start screen: each agent has its own (see greetingFor at the bottom).
+  readonly currentHour = () => new Date().getHours();
+  readonly hour = signal(this.currentHour());
+  readonly greeting = computed(() => greetingFor(this.agent(), this.hour()));
+  readonly about = computed(() => ABOUT[this.agent()]); // and, under the message box, who they are
+
   readonly pending = signal<PendingAttachment[]>([]); // files added but not sent yet
   readonly attachError = signal('');                  // e.g. "too big"
   readonly acceptedFiles = ACCEPTED_FILES;            // for the file picker
@@ -608,6 +620,7 @@ export class Chat {
     this.conversationId.set(null);
     this.messages.set([]);
     this.claudeSession.set(null);
+    this.hour.set(this.currentHour()); // the greeting shows again: is it still morning?
     saveChat(null);
   }
 
@@ -655,6 +668,46 @@ export function stoppedMessage(msg: ChatMessage): ChatMessage {
       : w)),
   };
 }
+
+// The start screen's greeting, one piece per line. A.L.I.C.E. goes by the time of day (hour: 0 to 23);
+// D.E.W.E.Y. and Claude each have their own line. Change the words here.
+export function greetingFor(agent: Agent, hour: number): string[] {
+  if (agent === 'dewey') return ['Salutations!', 'What shall we', 'put in order?'];
+  if (agent === 'claude') return ['What are we', 'building today?'];
+  const time = hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 18 ? 'afternoon' : 'evening';
+  return [`Good ${time},`, `${USER_NAME}.`];
+}
+
+// Who each agent is: the title and bullets under the message box on the start screen. Change the words here.
+export const ABOUT: Record<Agent, { title: string; lines: string[] }> = {
+  alice: {
+    title: 'The Executive',
+    lines: [
+      'Primary intelligence and decision-maker.',
+      'Handles reasoning, conversation, and delegation.',
+      'Oversees the other agents.',
+      'Sophisticated, theatrical, and condescending.',
+    ],
+  },
+  claude: {
+    title: 'The Architect',
+    lines: [
+      'Programming and technical specialist.',
+      'Analyzes problems and develops solutions.',
+      "Advises and challenges A.L.I.C.E.'s reasoning.",
+      'Analytical, pragmatic, and methodical.',
+    ],
+  },
+  dewey: {
+    title: 'The Custodian',
+    lines: [
+      'Organizes memories, data, files, and tasks.',
+      'Identifies redundancy, inconsistencies, and clutter.',
+      'Obsessed with order and efficiency.',
+      'Rambunctious, eccentric, and comically theatrical.',
+    ],
+  },
+};
 
 // How each one is written on screen.
 export function agentName(agent: Agent): string {

@@ -1,0 +1,356 @@
+/* The cards inside replies: the tool trace, "Claude adds…", Claude's work, plans, Undo, and
+   D.E.W.E.Y.'s inspection. The rest of the chat page is in chat.css. */
+
+/* ---- Tool trace at the top of a reply ---- */
+.tool-trace {
+  margin-bottom: 6px;
+  font-size: 0.8rem;
+  color: var(--text-faded);
+}
+
+.tool-trace summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.tool-trace ol {
+  margin: 4px 0 0;
+  padding-left: 22px;
+}
+
+.tool-trace .tool-detail {
+  margin-left: 6px;
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+/* ---- "Claude adds…" card under a reply ---- */
+.second-opinion {
+  margin: 8px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+
+.second-opinion.disagree {
+  border-left-color: var(--title);
+}
+
+.second-opinion p {
+  margin: 0;
+}
+
+.second-opinion .second-opinion-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--title);
+}
+
+.second-opinion ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.second-opinion li {
+  margin-bottom: 6px;
+}
+
+.second-opinion small {
+  display: block;
+  color: var(--text-faded);
+}
+
+.second-opinion .severity {
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--surface-strong);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+
+.second-opinion .severity.high {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* ---- Claude's work ---- */
+.checklist {
+  list-style: none;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 0.875rem;
+}
+
+.checklist .completed {
+  color: var(--text-faded);
+}
+
+.checklist .in_progress {
+  font-weight: 600;
+}
+
+.step,
+summary {
+  font-size: 0.85rem;
+  color: var(--text-faded);
+}
+
+.step::before {
+  content: "› ";
+}
+
+/* The "+12 −3" counts next to edited files: bold, blue for added, red for removed.
+   (The diff lines inside use the same class names but have their own rules below.) */
+.added {
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.removed {
+  color: var(--red);
+  font-weight: 700;
+}
+
+summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "▸ ";
+}
+
+.changes[open] > summary::before {
+  content: "▾ ";
+}
+
+.change {
+  margin: 8px 0 0 16px;
+  font-size: 0.85rem;
+}
+
+.diff {
+  margin-top: 4px;
+  padding: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  font: 0.8rem/1.5 ui-monospace, Consolas, monospace;
+  overflow-x: auto;
+}
+
+.diff div {
+  min-width: max-content;
+  min-height: 1.5em;
+  padding: 0 12px;
+  white-space: pre;
+  color: var(--text);
+}
+
+.diff .added {
+  background: var(--green-bg);
+  color: var(--green);
+  font-weight: 400; /* only the counts are bold, not every code line */
+}
+
+.diff .removed {
+  background: var(--red-bg);
+  color: var(--red);
+  font-weight: 400;
+}
+
+.approval {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.approval:has(> small) {
+  opacity: 0.6;
+}
+
+.approval strong,
+.approval pre {
+  flex-basis: 100%;
+}
+
+.approval pre {
+  max-height: 300px;
+  overflow: auto;
+  white-space: pre-wrap;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-size: 0.8rem;
+}
+
+.approval button {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.approval .primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.approval .deny {
+  color: var(--red);
+}
+
+/* ---- Claude's plan (plan-first tasks) ---- */
+.plan .plan-text {
+  flex-basis: 100%;
+  max-height: 420px;
+  overflow: auto;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-size: 0.9rem;
+}
+
+/* Headings inside a plan ("## Plan") stay small: the card already has a title. */
+.plan .plan-text :is(h1, h2, h3, h4) {
+  margin: 4px 0;
+  font-size: 1rem;
+}
+
+.plan textarea {
+  flex-basis: 100%; /* the "suggest changes" box gets its own full-width line */
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.9rem;
+  resize: vertical;
+}
+
+.plan button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---- Undo Claude's changes (under the reply) ---- */
+.undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.undo p {
+  flex-basis: 100%; /* the "are you sure?" text on its own line, buttons below */
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.undo button {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.undo button:hover {
+  background: var(--surface-strong);
+}
+
+.undo .primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.undo .undo-error {
+  color: var(--red);
+}
+
+/* ---- D.E.W.E.Y.'s inspection cards ---- */
+.finding {
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.finding.done,
+.finding.skipped {
+  opacity: 0.7;
+}
+
+/* Room for the bullets inside the card (styles.css sets every padding to 0), like the lists in her replies. */
+.finding ul {
+  margin: 4px 0 8px;
+  padding-left: 1.5em;
+}
+
+.finding textarea {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.finding button {
+  margin: 0 8px 4px 0;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.finding button:hover:enabled {
+  border-color: var(--line);
+}
+
+.finding .primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.finding .deny,
+.finding-error {
+  color: var(--red);
+}
+
+.finding-command {
+  margin-bottom: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+@media (max-width: 640px) {
+  .change {
+    margin-left: 0;
+  }
+}

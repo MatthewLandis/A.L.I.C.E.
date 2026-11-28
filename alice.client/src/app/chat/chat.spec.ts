@@ -2,7 +2,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
-import { Chat, formatElapsed } from './chat';
+import { ABOUT, Chat, formatElapsed, greetingFor } from './chat';
 import { ChatService, parseEvents } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons } from './copy-buttons';
@@ -1050,5 +1050,46 @@ describe('CopyButtons', () => {
     button.click();
     await vi.waitFor(() => expect(button.textContent).toBe('Copied ✓'));
     expect(writes).toEqual(['npm test']);
+  });
+});
+
+describe('greetingFor', () => {
+  it('A.L.I.C.E. greets you by the time of day', () => {
+    const at = (hour: number) => greetingFor('alice', hour)[0];
+    expect([4, 5, 11].map(at)).toEqual(['Good evening,', 'Good morning,', 'Good morning,']);
+    expect([12, 17, 18, 23].map(at)).toEqual(['Good afternoon,', 'Good afternoon,', 'Good evening,', 'Good evening,']);
+    expect(greetingFor('alice', 9)[1]).toBe('Matthew.');
+  });
+
+  it('D.E.W.E.Y. and Claude have their own line, whatever the time', () => {
+    expect(greetingFor('dewey', 9)).toEqual(['Salutations!', 'What shall we', 'put in order?']);
+    expect(greetingFor('dewey', 21)).toEqual(greetingFor('dewey', 9));
+    expect(greetingFor('claude', 9)).toEqual(['What are we', 'building today?']);
+  });
+});
+
+describe('Who each agent is (start screen)', () => {
+  it('shows their title and bullets on an empty chat, and not once you are chatting', async () => {
+    localStorage.clear();
+    await TestBed.configureTestingModule({
+      imports: [Chat],
+      providers: [provideRouter([]), { provide: ChatService, useValue: new FakeChatService() }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(Chat);
+    const el = fixture.nativeElement as HTMLElement;
+
+    for (const [agent, title] of [
+      ['alice', 'A.L.I.C.E. - The Executive'], ['claude', 'Claude - The Architect'], ['dewey', 'D.E.W.E.Y. - The Custodian'],
+    ] as const) {
+      fixture.componentInstance.setAgent(agent);
+      fixture.detectChanges();
+      expect(el.querySelector('.about h2')?.textContent).toBe(title);
+      expect([...el.querySelectorAll('.about li')].map((li) => li.textContent)).toEqual(ABOUT[agent].lines);
+    }
+
+    fixture.componentInstance.draft.set('Hi');
+    fixture.componentInstance.send();
+    fixture.detectChanges();
+    expect(el.querySelector('.about')).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { Sidebar, dateGroup } from './sidebar';
 import { ConversationInfo } from '../interfaces/interfaces';
 
@@ -8,6 +9,8 @@ describe('Sidebar', () => {
     { id: 1, title: 'Rocks', createdAt: today, updatedAt: today },
     { id: 2, title: 'Pasta', createdAt: '2020-01-01T00:00:00Z', updatedAt: '2020-01-01T00:00:00Z' },
   ];
+
+  beforeEach(() => TestBed.configureTestingModule({ providers: [provideRouter([])] })); // for its page links
 
   function create(list = chats) {
     const fixture = TestBed.createComponent(Sidebar);
@@ -22,6 +25,15 @@ describe('Sidebar', () => {
     const { el } = create();
     expect([...el.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Today', 'Older']);
     expect(el.querySelector('li.current .title')?.textContent).toBe('Rocks');
+  });
+
+  it('links to Memory and Journal, and « hides the list', () => {
+    const { sidebar, el } = create();
+    expect([...el.querySelectorAll('.pages a')].map((a) => a.getAttribute('href'))).toEqual(['/memory', '/journal']);
+    let hidden = 0;
+    sidebar.closeList.subscribe(() => hidden++);
+    (el.querySelector('button.close') as HTMLButtonElement).click();
+    expect(hidden).toBe(1);
   });
 
   it('reports clicks on a chat and on New chat', () => {

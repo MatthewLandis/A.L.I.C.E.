@@ -4,29 +4,16 @@
   height: 100dvh;
 }
 
-/* The chat: top bar, scrolling messages, input bar. */
+/* The chat: the top bar, then the stage. container-type lets the rules below react to how wide the chat
+   itself is (with or without the list), instead of the whole window: see the @container rules. */
 section {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0; /* lets long content shrink instead of pushing the page wider */
   height: 100dvh;
-}
-
-/* ☰: shows or hides the chat list. */
-.menu {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  font-size: 1.1rem;
-  cursor: pointer;
-}
-
-.menu:hover {
-  background: var(--surface);
+  container-type: inline-size;
+  background: radial-gradient(ellipse 60% 60% at 75% 50%, var(--bg-glow), transparent) var(--bg);
 }
 
 .backdrop {
@@ -46,99 +33,139 @@ section {
     position: fixed;
     inset: 0;
     z-index: 10;
-    background: rgb(0 0 0 / 0.3);
+    background: rgb(0 0 0 / 0.6);
   }
 }
 
 /* ---- Top bar ---- */
 header {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-h1 {
-  font-size: 1.1rem;
-  color: var(--title);
-  letter-spacing: 0.05em;
-}
-
-header p {
-  font-size: 0.75rem;
-  color: var(--text-faded);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Left: ☰, name and subtitle. It and nav share the leftover space equally (flex: 1 1 0), so Temporary chat
-   sits in the middle of the bar. When space runs out, the subtitle shrinks first (… at its end). */
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.temporary-toggle {
   flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 84px;
+  padding: 0 32px;
 }
 
-nav {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  flex: 1 1 0;
+/* The line under the bar fades out at both ends. */
+header::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--border) 10%, var(--border) 90%, transparent);
 }
 
-nav button,
-nav a,
-.toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 180px;
-  padding: 6px 10px;
+.menu {
+  flex: none;
+  width: 36px;
+  height: 36px;
   border: 0;
   border-radius: 8px;
   background: none;
-  font-size: 0.875rem;
-  text-decoration: none;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+/* Who you're talking to. Every button has an outline, invisible unless it's the chosen one, so choosing
+   another one changes nobody's size and nothing moves. */
+.agent-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-picker button {
+  position: relative; /* so the number can sit on its corner */
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 22px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
   white-space: nowrap;
   cursor: pointer;
 }
 
-nav button:hover,
-nav a:hover,
-.toggle:hover {
-  background: var(--surface);
+.agent-picker .name {
+  letter-spacing: 0.12em;
 }
 
-/* Temporary chat: the checkbox drawn as a small switch. */
+.agent-picker button[aria-pressed="true"] {
+  border-color: var(--line);
+  background: rgb(255 255 255 / 0.04);
+}
+
+.menu:hover,
+.agent-picker button:hover:enabled {
+  background: var(--surface-strong);
+}
+
+.agent-picker button:disabled {
+  cursor: default;
+}
+
+/* On the button's corner instead of inside it, so it can come and go without moving anything. */
+.waiting {
+  position: absolute;
+  top: -6px;
+  right: 2px;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.divider {
+  flex: none;
+  width: 1px;
+  height: 32px;
+  background: var(--border);
+}
+
+/* Temporary: a pill at the right end, with the checkbox drawn as a switch. */
+.toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 18px;
+  margin-left: auto;
+  padding: 8px 10px 8px 22px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  border-color: var(--line);
+}
+
 .toggle input {
   appearance: none;
   flex: none;
-  width: 28px;
-  height: 16px;
-  border-radius: 8px;
-  background: var(--surface-strong);
   position: relative;
+  width: 46px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--surface-strong);
   cursor: pointer;
 }
 
 .toggle input::after {
   content: "";
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 12px;
-  height: 12px;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: var(--bg);
+  background: var(--accent);
   transition: left 0.15s;
 }
 
@@ -147,11 +174,11 @@ nav a:hover,
 }
 
 .toggle input:checked::after {
-  left: 14px;
+  left: 23px;
+  background: var(--accent-text);
 }
 
-/* ---- The picture behind the messages ---- */
-/* stage: the space between the top bar and the input bar. The picture is pinned to it, so it stays put while messages scroll. */
+/* ---- The stage, once you're chatting ---- */
 .stage {
   position: relative;
   flex: 1;
@@ -160,40 +187,35 @@ nav a:hover,
   min-height: 0; /* lets the messages scroll inside instead of stretching the page */
 }
 
-/* Centered, as big as fits (up to 560px), never catches clicks. */
+/* The picture: centered and faint enough that the text stays easy to read. Never catches clicks. */
 .art {
   position: absolute;
-  inset: 24px;
-  max-width: 560px;
+  inset: 24px 24px 110px;
+  max-width: 640px;
   margin: auto;
   background: center / contain no-repeat;
+  opacity: 0.12;
   pointer-events: none;
-  opacity: 0.45;
-  transition: opacity 0.6s ease; /* the fade when the first message appears */
-}
-
-/* Once you're chatting: faint enough that the text stays easy to read. */
-.art.faded {
-  opacity: 0.16;
 }
 
 .art.alice  { background-image: url('/images/alice.webp'); }
 .art.claude { background-image: url('/images/claude.webp'); }
 .art.dewey  { background-image: url('/images/dewey.webp'); }
 
-/* ---- Messages ---- */
 .messages {
   position: relative; /* sits on top of the picture */
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column-reverse; /* starts scrolled to the newest message */
+  scrollbar-color: var(--border) transparent;
 }
 
 .column,
-form {
+.composer {
   width: 100%;
-  max-width: 760px;
+  max-width: 792px;
   margin: 0 auto;
   padding: 0 16px;
 }
@@ -204,6 +226,108 @@ form {
   gap: 24px;
   padding-block: 24px;
   margin-bottom: auto; /* short chats sit at the top */
+}
+
+.composer {
+  position: relative;
+  flex: none;
+  padding-bottom: 20px;
+}
+
+.notice {
+  margin-top: 10px;
+  color: var(--text-faded);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+/* ---- The start screen: greeting and message box on the left, the picture on the right ---- */
+/* Three rows: the greeting sits at the bottom of the first, the message box is the second, and who the
+   agent is starts at the top of the third (never smaller than its words: min-content).
+   The first is taller, which puts the greeting and the box around the middle. */
+.stage.start {
+  display: grid;
+  grid-template: minmax(0, 1.6fr) auto minmax(min-content, 1fr) / minmax(0, 1.25fr) minmax(0, 1fr);
+  column-gap: 32px;
+  padding: 0 48px 0 56px;
+}
+
+.start .messages {
+  grid-area: 1 / 1;
+  align-self: end;
+  max-height: 100%;
+}
+
+.start .column {
+  max-width: none;
+  padding: 0 0 48px;
+}
+
+.start .composer {
+  grid-area: 2 / 1;
+  max-width: none;
+  padding: 0;
+}
+
+/* Hangs below the box instead of taking up room, so switching Temporary on doesn't move anything. */
+.start .notice {
+  position: absolute;
+  inset: 100% 0 auto;
+  text-align: left;
+  padding-left: 24px;
+}
+
+/* Who the agent is. The gap above always leaves room for the temporary-chat note. */
+.about {
+  grid-area: 3 / 1;
+  padding: 44px 0 16px 24px;
+  color: var(--text-faded);
+  font-size: clamp(1rem, 2.1vh, 1.2rem); /* bigger on taller windows, so it always fits */
+}
+
+.about h2 {
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 1.25em; /* a quarter bigger than the bullets */
+  font-weight: 600;
+}
+
+.about ul {
+  padding-left: 1.2em;
+}
+
+/* Still position: absolute, but inside the right column: that way its size can't stretch the rows
+   (which would push the greeting up under the top bar). */
+.start .art {
+  grid-area: 1 / 2 / -1 / -1;
+  inset: 0 0 6%; /* a little above the middle */
+  width: 100%;
+  max-width: 660px;
+  max-height: 82%;
+  aspect-ratio: 1;
+  margin: auto;
+  opacity: 1;
+  filter: drop-shadow(0 0 22px rgb(255 255 255 / 0.22)); /* a glow that follows its outline */
+}
+
+/* The light on the "floor" below it. */
+.start .art::after {
+  content: "";
+  position: absolute;
+  inset: auto 5% -5%;
+  height: 24px;
+  background: radial-gradient(closest-side, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.06) 55%, transparent);
+}
+
+/* Grows with the chat's width (cqw = 1% of it) and the window's height (vh), between 2.6rem and 6rem. */
+.greeting {
+  color: var(--title);
+  font: 400 clamp(2.6rem, min(6.6cqw, 10.5vh), 6rem) / 1.08 var(--serif);
+  letter-spacing: -0.01em;
+}
+
+.greeting span {
+  display: block; /* each on its own line */
 }
 
 /* ---- "Thinking…" spinner while ALICE's reply hasn't started yet ---- */
@@ -247,51 +371,6 @@ form {
   50% {
     opacity: 0.3;
   }
-}
-
-/* ---- Welcome title on an empty chat ---- */
-.column.empty {
-  margin-block: auto; /* empty chat: center the column vertically instead of sitting at the top */
-}
-
-.welcome {
-  display: flex;
-  flex-direction: column;
-  align-items: center; /* each line only as wide as its words */
-  text-align: center;
-}
-
-/* The name and the subtitle each get their own small frosted backing, hugging the words. */
-.welcome h2,
-.welcome p {
-  width: fit-content;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 0.65);
-  backdrop-filter: blur(4px); /* blurs only the bit of picture right behind the words */
-  box-shadow: 0 0 12px 4px rgb(255 255 255 / 0.65); /* soft edge instead of a hard box line */
-}
-
-.welcome h2 {
-  padding: 0 14px;
-  font-size: 3.5rem;
-  letter-spacing: 0.08em;
-  color: var(--title);
-}
-
-.welcome p {
-  margin-top: 8px;
-  padding: 2px 10px;
-  font-style: italic;
-  color: var(--text);
-}
-
-.notice {
-  align-self: center;
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text-faded);
-  font-size: 0.85rem;
 }
 
 article {
@@ -419,328 +498,53 @@ img {
   border-radius: 12px;
 }
 
-/* ---- Tool trace at the top of a reply ---- */
-.tool-trace {
-  margin-bottom: 6px;
-  font-size: 0.8rem;
-  color: var(--text-faded);
-}
-
-.tool-trace summary {
-  cursor: pointer;
-  font-size: 0.8rem;
-}
-
-.tool-trace ol {
-  margin: 4px 0 0;
-  padding-left: 22px;
-}
-
-.tool-trace .tool-detail {
-  margin-left: 6px;
-  font-family: ui-monospace, monospace;
-  overflow-wrap: anywhere;
-}
-
-/* ---- "Claude adds…" card under a reply ---- */
-.second-opinion {
-  margin: 8px 0;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: 12px;
-  background: var(--surface);
-  font-size: 0.9rem;
-}
-
-.second-opinion.disagree {
-  border-left-color: var(--title);
-}
-
-.second-opinion p {
-  margin: 0;
-}
-
-.second-opinion .second-opinion-title {
-  margin-bottom: 4px;
-  font-weight: 600;
-  color: var(--title);
-}
-
-.second-opinion ul {
-  margin: 6px 0 0;
-  padding-left: 18px;
-}
-
-.second-opinion li {
-  margin-bottom: 6px;
-}
-
-.second-opinion small {
-  display: block;
-  color: var(--text-faded);
-}
-
-.second-opinion .severity {
-  margin-right: 6px;
-  padding: 0 6px;
-  border-radius: 6px;
-  background: var(--surface-strong);
-  font-size: 0.75rem;
-  text-transform: uppercase;
-}
-
-.second-opinion .severity.high {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
-/* ---- Claude's work ---- */
-.checklist {
-  list-style: none;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  font-size: 0.875rem;
-}
-
-.checklist .completed {
-  color: var(--text-faded);
-}
-
-.checklist .in_progress {
-  font-weight: 600;
-}
-
-.step,
-summary {
-  font-size: 0.85rem;
-  color: var(--text-faded);
-}
-
-.step::before {
-  content: "› ";
-}
-
-/* The "+12 −3" counts next to edited files: bold, blue for added, red for removed.
-   (The diff lines inside use the same class names but have their own rules below.) */
-.added {
-  color: var(--blue);
-  font-weight: 700;
-}
-
-.removed {
-  color: var(--red);
-  font-weight: 700;
-}
-
-summary {
-  list-style: none;
-  cursor: pointer;
-}
-
-summary::-webkit-details-marker {
-  display: none;
-}
-
-summary::before {
-  content: "▸ ";
-}
-
-.changes[open] > summary::before {
-  content: "▾ ";
-}
-
-.change {
-  margin: 8px 0 0 16px;
-  font-size: 0.85rem;
-}
-
-.diff {
-  margin-top: 4px;
-  padding: 8px 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--code-bg);
-  font: 0.8rem/1.5 ui-monospace, Consolas, monospace;
-  overflow-x: auto;
-}
-
-.diff div {
-  min-width: max-content;
-  min-height: 1.5em;
-  padding: 0 12px;
-  white-space: pre;
-  color: var(--text);
-}
-
-.diff .added {
-  background: var(--green-bg);
-  color: var(--green);
-  font-weight: 400; /* only the counts are bold, not every code line */
-}
-
-.diff .removed {
-  background: var(--red-bg);
-  color: var(--red);
-  font-weight: 400;
-}
-
-.approval {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-
-.approval:has(> small) {
-  opacity: 0.6;
-}
-
-.approval strong,
-.approval pre {
-  flex-basis: 100%;
-}
-
-.approval pre {
-  max-height: 300px;
-  overflow: auto;
-  white-space: pre-wrap;
-  padding: 8px;
-  border-radius: 8px;
-  background: var(--code-bg);
-  font-size: 0.8rem;
-}
-
-.approval button {
-  padding: 6px 14px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg);
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
-.approval .primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
-}
-
-.approval .deny {
-  color: var(--red);
-}
-
-/* ---- Claude's plan (plan-first tasks) ---- */
-.plan .plan-text {
-  flex-basis: 100%;
-  max-height: 420px;
-  overflow: auto;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--code-bg);
-  font-size: 0.9rem;
-}
-
-/* Headings inside a plan ("## Plan") stay small: the card already has a title. */
-.plan .plan-text :is(h1, h2, h3, h4) {
-  margin: 4px 0;
-  font-size: 1rem;
-}
-
-.plan textarea {
-  flex-basis: 100%; /* the "suggest changes" box gets its own full-width line */
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font: inherit;
-  font-size: 0.9rem;
-  resize: vertical;
-}
-
-.plan button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-/* ---- Undo Claude's changes (under the reply) ---- */
-.undo {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.undo p {
-  flex-basis: 100%; /* the "are you sure?" text on its own line, buttons below */
-  margin: 0;
-  font-size: 0.9rem;
-}
-
-.undo button {
-  padding: 6px 14px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg);
-  color: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
-.undo button:hover {
-  background: var(--surface-strong);
-}
-
-.undo .primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
-}
-
-.undo .undo-error {
-  color: var(--red);
-}
-
-/* ---- Input bar ---- */
+/* ---- The message box: an outlined pill ---- */
 form {
   display: flex;
-  align-items: flex-end; /* as the box grows, the send button stays at the bottom-right */
-  gap: 8px;
-  margin-bottom: 16px;
-  padding: 6px; /* the 📎 button now sits at the left edge */
-  border: 1px solid var(--border);
-  border-radius: 24px;
-  background: var(--surface);
-  max-width: 728px; /* 760 minus the column's side padding */
-  width: calc(100% - 32px);
+  align-items: flex-end; /* as the box grows, the buttons stay at the bottom */
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 34px;
+  background: rgb(31 34 40 / 0.85);
 }
 
-/* The message box: starts as one line and grows with each new line (Shift+Enter) up to about
+form:focus-within {
+  border-color: var(--accent);
+}
+
+/* The short line between + and your text, in the middle of the first line. */
+form .divider {
+  margin-bottom: 6px;
+}
+
+/* Starts as one line and grows with each new line (Shift+Enter) up to about
    8 lines, then scrolls inside. "field-sizing: content" is what makes it grow by itself. */
 form textarea {
   flex: 1;
   min-width: 0;
-  padding: 8px 0;
+  padding: 8px 6px;
   border: 0;
   outline: none;
   background: none;
-  color: inherit;
-  font: inherit;
-  line-height: 1.5;
+  font-size: 1.1rem;
+  line-height: 1.6;
   resize: none;            /* no drag handle in the corner */
   field-sizing: content;   /* grow to fit the text */
-  min-height: 1.5em;
-  max-height: 12em;        /* ~8 lines, then scroll */
+  min-height: 1.6em;
+  max-height: 14em;        /* ~8 lines, then scroll */
   overflow-y: auto;
+}
+
+form textarea::placeholder {
+  color: var(--text-faded);
 }
 
 form button {
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 50%;
   background: var(--accent);
@@ -751,19 +555,24 @@ form button {
 
 form button::before {
   content: "↑";
-  font-size: 1.2rem;
+  font-size: 1.4rem;
   font-weight: 700;
 }
 
 /* While replying, the same round button shows a square: Stop. */
 form button.stop::before {
   content: "■";
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 
 form button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* On the start screen it's part of the picture, so Send stays bright even before you type. */
+.start form button:disabled {
+  opacity: 0.9;
 }
 
 /* ---- Attachments ---- */
@@ -861,47 +670,6 @@ form button.attach:hover {
   margin-bottom: 4px;
 }
 
-/* ---- Phones ---- */
-@media (max-width: 640px) {
-  header {
-    padding: 6px 8px;
-    gap: 4px;
-  }
-
-  .brand {
-    gap: 4px;
-  }
-
-  header p {
-    display: none;
-  }
-
-  .welcome h2 {
-    font-size: 2.4rem; /* smaller on phones so it fits */
-  }
-
-  nav {
-    gap: 0;
-    min-width: 0;
-  }
-
-  nav button,
-  nav a,
-  .toggle {
-    padding: 6px;
-    font-size: 0.8rem;
-    max-width: 110px;
-  }
-
-  .bubble {
-    max-width: 90%;
-  }
-
-  .change {
-    margin-left: 0;
-  }
-}
-
 /* Images you can click to view full screen (ALICE's images and your attached pictures). */
 .image-button {
   display: block;
@@ -911,18 +679,125 @@ form button.attach:hover {
   cursor: zoom-in;
 }
 
-/* ALICE | DEWEY: the chosen one stands out (minimal, restyle as you like). */
-/* The three side by side. The chosen one gets a background and an underline, not bold text:
-   bold is wider, and would nudge everything next to it whenever you switch. */
-.agent-picker { display: flex; align-items: center; gap: 2px; }
-.agent-picker button[aria-pressed="true"] { background: var(--surface); text-decoration: underline; text-underline-offset: 4px; }
-.reply .speaker { display: block; font-weight: bold; }
+/* "D.E.W.E.Y." / "Claude" above their replies. */
+.reply .speaker {
+  font-weight: bold;
+}
 
-/* D.E.W.E.Y.'s inspection cards (minimal, restyle as you like). */
-.finding { border: 1px solid #ccc; border-radius: 6px; padding: 0.5em 0.75em; margin: 0.5em 0; }
-.finding.done, .finding.skipped { opacity: 0.7; }
-/* Room for the bullets inside the card (styles.css sets every padding to 0), like the lists in her replies. */
-.finding ul { padding-left: 1.5em; margin: 0.25em 0 0.5em; }
-.finding textarea { display: block; width: 100%; box-sizing: border-box; }
-.finding-error { color: #b00020; }
-.finding-command { white-space: pre-wrap; word-break: break-all; }
+/* From here down, the temporary-chat note can take two lines: leave room for both. */
+@container (max-width: 1100px) {
+  .about {
+    padding-top: 64px;
+  }
+}
+
+/* Narrow (a small window, a tablet): the picture on top, then the greeting and the message box. */
+@container (max-width: 900px) {
+  header {
+    padding: 0 16px;
+  }
+
+  .agent-picker button {
+    gap: 8px;
+    padding: 7px 12px;
+  }
+
+  .stage.start {
+    grid-template: minmax(140px, 1fr) auto auto auto / minmax(0, 1fr);
+    padding: 0 20px;
+    overflow-y: auto; /* a very short window scrolls instead of squeezing everything */
+  }
+
+  .about {
+    grid-area: 4 / 1;
+  }
+
+  .start .art {
+    position: relative;
+    inset: auto;
+    grid-area: 1 / 1;
+    width: auto;
+    height: 84%;
+    max-width: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+    justify-self: stretch;
+    margin: 0;
+  }
+
+  .start .art::after {
+    inset-inline: 25%;
+  }
+
+  .start .messages {
+    grid-area: 2 / 1;
+  }
+
+  .start .column {
+    padding-bottom: 24px;
+  }
+
+  .start .composer {
+    grid-area: 3 / 1;
+  }
+
+  .greeting {
+    text-align: center;
+  }
+}
+
+/* Too narrow for the icons. */
+@container (max-width: 720px) {
+  header {
+    gap: 4px;
+    padding: 0 10px;
+  }
+
+  .agent-picker {
+    gap: 0;
+  }
+
+  .agent-picker app-agent-icon {
+    display: none;
+  }
+
+  .agent-picker .name {
+    letter-spacing: 0.04em;
+  }
+}
+
+/* Phones: smaller buttons, and only the switch is left of Temporary (screen readers still say its name). */
+@container (max-width: 520px) {
+  header {
+    height: 60px;
+  }
+
+  /* As tall as the longest one, so the message box doesn't move when you switch. */
+  .about {
+    min-height: 296px;
+    font-size: 1rem;
+  }
+
+  header .divider,
+  .toggle span {
+    display: none;
+  }
+
+  .agent-picker button {
+    padding: 6px 8px;
+    font-size: 0.8rem;
+  }
+
+  .agent-picker .name {
+    letter-spacing: 0;
+  }
+
+  .toggle {
+    padding: 0;
+    border: 0;
+  }
+
+  .bubble {
+    max-width: 90%;
+  }
+}
