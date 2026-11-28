@@ -239,25 +239,33 @@ form {
   margin-block: auto; /* empty chat: center the column vertically instead of sitting at the top */
 }
 
-/* A soft frosted panel behind the name, so it reads cleanly over the picture. */
 .welcome {
-  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center; /* each line only as wide as its words */
   text-align: center;
-  padding: 20px 36px;
-  border-radius: 20px;
-  background: rgb(255 255 255 / 0.6);
-  backdrop-filter: blur(6px); /* blurs the picture behind the panel only */
-  box-shadow: 0 0 48px 24px rgb(255 255 255 / 0.6); /* feathers the panel's edge into the picture */
+}
+
+/* The name and the subtitle each get their own small frosted backing, hugging the words. */
+.welcome h2,
+.welcome p {
+  width: fit-content;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.65);
+  backdrop-filter: blur(4px); /* blurs only the bit of picture right behind the words */
+  box-shadow: 0 0 12px 4px rgb(255 255 255 / 0.65); /* soft edge instead of a hard box line */
 }
 
 .welcome h2 {
+  padding: 0 14px;
   font-size: 3.5rem;
   letter-spacing: 0.08em;
   color: var(--title);
 }
 
 .welcome p {
-  margin-top: 4px;
+  margin-top: 8px;
+  padding: 2px 10px;
   font-style: italic;
   color: var(--text);
 }
