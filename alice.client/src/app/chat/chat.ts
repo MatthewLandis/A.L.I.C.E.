@@ -34,7 +34,8 @@ export class Chat {
   readonly conversationId = signal<number | null>(null); // set by the server after the first message
   readonly conversations = signal<ConversationInfo[]>([]); // past chats, newest first
   readonly temporary = signal(false); // true = nothing is saved, memory can't change
-  readonly agent = signal<Agent>('alice'); // who this chat is with (the ALICE | DEWEY buttons)
+  readonly agent = signal<Agent>('alice'); // who this chat is with (the ALICE | DEWEY | Claude buttons)
+  readonly planFirst = signal(false);      // chats with Claude: ask for a plan before any change
   readonly secondOpinion = signal<SecondOpinionMode>(readSecondOpinion()); // Claude's second opinion (remembered)
   readonly pending = signal<PendingAttachment[]>([]); // files added but not sent yet
   readonly attachError = signal('');                  // e.g. "too big"
@@ -106,6 +107,7 @@ export class Chat {
       attachments: attachments.length > 0 ? attachments : undefined,
       secondOpinion: this.secondOpinion(),
       agent: this.agent(),
+      planFirst: this.agent() === 'claude' ? this.planFirst() : undefined,
     }, isNewChat);
   }
 
@@ -488,9 +490,10 @@ export class Chat {
       next: (stored) => {
         this.conversationId.set(id);
         saveChat(id);
-        // Who it's with: DEWEY if he has replied in it (or the chat list says so), otherwise ALICE.
+        // Who it's with: whoever replied in it (or what the chat list says), otherwise ALICE.
         const listed = this.conversations().find((c) => c.id === id)?.agent;
-        this.agent.set(stored.some((m) => m.role === 'dewey') || listed === 'dewey' ? 'dewey' : 'alice');
+        const replier = stored.find((m) => m.role !== 'user')?.role;
+        this.agent.set(replier && replier !== 'user' ? replier : listed ?? 'alice');
         this.messages.set(stored.map((m) => {
           const message: ChatMessage = {
             id: m.id, // yours: for Edit / Regenerate; hers: for 👍 / ✏️
@@ -573,7 +576,7 @@ export class Chat {
     if (on) this.agent.set('alice'); // temporary chats are with ALICE only
   }
 
-  // ALICE | DEWEY: choosing who to talk to starts a fresh chat with them (a chat is always with one of them).
+  // ALICE | DEWEY | Claude: choosing who to talk to starts a fresh chat with them (a chat is always with one of them).
   setAgent(agent: Agent) {
     if (this.sending() || (agent === this.agent() && this.messages().length === 0)) return;
     this.newChat();
@@ -624,7 +627,7 @@ export function stoppedMessage(msg: ChatMessage): ChatMessage {
 
 // How each one is written on screen.
 export function agentName(agent: Agent): string {
-  return agent === 'dewey' ? 'DEWEY' : 'ALICE';
+  return agent === 'dewey' ? 'DEWEY' : agent === 'claude' ? 'Claude' : 'ALICE';
 }
 
 // Milliseconds → "12s" under a minute, "1m 05s" after that.

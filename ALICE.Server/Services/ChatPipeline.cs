@@ -22,7 +22,8 @@ public record ChatRequest(
     List<AttachmentUpload>? Attachments = null,
     int? AnswerAgainFrom = null,    // Edit / Regenerate: answer this saved message of yours again (Message = its text)
     string? SecondOpinion = null,   // Claude's second opinion: "off" (default), "auto" (ALICE decides) or "always"
-    string? Agent = null);          // who a NEW chat is with: "alice" (default) or "dewey"; ignored for existing chats
+    string? Agent = null,           // who a NEW chat is with: "alice" (default), "dewey" or "claude"; ignored for existing chats
+    bool PlanFirst = false);        // chats with Claude: show a plan to approve before changing anything
 
 // Thrown when an attachment isn't allowed (wrong type, too big, too many); the message says why.
 public class AttachmentRejectedException(string reason) : Exception(reason);
@@ -44,7 +45,7 @@ public class ConversationNotFoundException(int id) : Exception($"Conversation {i
 public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
     ConversationLocks locks, IEmbedder embedder, ClaudeAgentClient claude, ApprovalBroker approvals,
-    IClaudeCritic critic, Callosum callosum, SelfFiles selfFiles, OllamaChat ownModel, DeweyChat dewey,
+    IClaudeCritic critic, Callosum callosum, SelfFiles selfFiles, OllamaChat ownModel, DeweyChat dewey, AgentSettings agentSettings,
     IWebHostEnvironment env, ILogger<ChatPipeline> logger)
 {
     // Temporary chats only send this many earlier messages from the browser.
@@ -109,7 +110,7 @@ public class ChatPipeline(
             conversation = new Conversation
             {
                 Title = MakeTitle(request.Message.Length > 0 ? request.Message : uploads[0].FileName),
-                Agent = request.Agent == Conversation.Dewey ? Conversation.Dewey : Conversation.Alice,
+                Agent = Conversation.AgentFrom(request.Agent),
             };
             db.Conversations.Add(conversation);
             await db.SaveChangesAsync();
@@ -152,6 +153,9 @@ public class ChatPipeline(
             // A chat with DEWEY: he answers instead, and none of ALICE's steps below run.
             if (conversation.Agent == Conversation.Dewey)
                 return await AnswerAsDewey(conversation, userMessage, onDelta);
+            // A chat with Claude directly: your message is the task.
+            if (conversation.Agent == Conversation.Claude)
+                return await AnswerAsClaude(conversation, userMessage, request.PlanFirst, onDelta);
 
             memory.ConversationId = conversation.Id;
             memory.SourceMessageId = userMessage.Id;
@@ -263,6 +267,67 @@ public class ChatPipeline(
         await db.SaveChangesAsync(CancellationToken.None);   // saved even after Stop, like ALICE's
         logger.LogInformation("DEWEY: {In:N0} tokens in, {Out:N0} out.", reply.InputTokens, reply.OutputTokens);
         return new ChatResponse(conversation.Id, reply.Text, null, userMessage.Id, deweyMessage.Id, OwnModel: false);
+    }
+
+    // A chat with Claude directly (no ALICE in between): your message goes to the coding agent as a task,
+    // continuing this chat's Claude session, so Claude remembers the conversation. Its progress, plan and
+    // approval cards stream into the reply exactly as when ALICE asks it, and every edit and command still
+    // needs your OK. There's no "Let Claude work?" card first: you typed the task yourself, here.
+    // Saved with Role "claude", so ALICE's journal, search and training never see it.
+    private async Task<ChatResponse> AnswerAsClaude(Conversation conversation, Message userMessage, bool planFirst,
+        Func<string, Task>? onDelta)
+    {
+        string reply;
+        decimal cost = 0;
+        if (onEvent is null)
+            reply = "Claude can only be used in the live (streaming) chat.";
+        else if (!await claude.IsRunning())
+            reply = "Claude's worker isn't running right now (the server log says why).";
+        else
+        {
+            try
+            {
+                AgentResult result = await claude.RunTask(ClaudeTask(userMessage), conversation.ClaudeSessionId, planFirst,
+                    ShowAndRecord, cancel);
+                cost = result.CostUsd;
+                if (result.SessionId is not null)
+                    conversation.ClaudeSessionId = result.SessionId;   // the next message continues it
+                logger.LogInformation("Claude (direct) finished in {Turns} turn(s), about ${Cost:0.00}.", result.Turns, result.CostUsd);
+                reply = result.Report.Trim().Length > 0 ? result.Report.Trim()
+                    : result.IsError ? "Claude stopped with a problem and didn't say what." : "Done.";
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                reply = StoppedMark;   // you pressed Stop: the task was stopped too
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Claude task (direct) failed.");
+                reply = $"Claude's task failed: {ex.Message}";
+            }
+        }
+        if (onDelta is not null && reply != StoppedMark)
+            await onDelta(reply);
+
+        var claudeMessage = new Message
+        {
+            ConversationId = conversation.Id,
+            Role = Conversation.Claude,
+            Text = reply,
+            Model = "claude:" + agentSettings.Model,
+            CostUsd = cost,
+            AgentLog = agentLog.Count == 0 ? null : JsonSerializer.Serialize(agentLog),
+        };
+        db.Messages.Add(claudeMessage);
+        await db.SaveChangesAsync(CancellationToken.None);   // saved even after Stop, with what Claude did
+        return new ChatResponse(conversation.Id, reply, null, userMessage.Id, claudeMessage.Id, OwnModel: false);
+    }
+
+    // Your message as Claude's task, with where your attachments were saved (Claude opens them from there).
+    private string ClaudeTask(Message userMessage)
+    {
+        var files = userMessage.Attachments.Select(a => $"[Attached: {a.FileName} — saved at {UploadPath(a).Replace('\\', '/')}]");
+        return string.Join("\n", files.Prepend(userMessage.Text).Where(t => t.Length > 0));
     }
 
     // Which model wrote her reply, saved on it: "ollama:alice:stage1" (her own) or "openai:…".
@@ -845,7 +910,7 @@ public class ChatPipeline(
     {
         var reply = await db.Messages
             .Where(m => m.ConversationId == userMessage.ConversationId && m.Id > userMessage.Id
-                        && (m.Role == "alice" || m.Role == Conversation.Dewey))
+                        && (m.Role == "alice" || m.Role == Conversation.Dewey || m.Role == Conversation.Claude))
             .OrderBy(m => m.Id)
             .Select(m => new { m.Id, m.Role, m.Text, m.Model, ImageId = m.Image != null ? (int?)m.Image.Id : null })
             .FirstOrDefaultAsync();

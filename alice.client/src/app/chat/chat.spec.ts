@@ -160,6 +160,42 @@ describe('Chat', () => {
     expect(chat.messages()[1]).toMatchObject({ role: 'dewey', text: '' }); // he answers again, not ALICE
   });
 
+  it('Claude: a direct chat sends your message to Claude, with Plan first when it is on', () => {
+    const chat = create();
+    chat.setAgent('claude');
+    chat.planFirst.set(true);
+    chat.draft.set('Add a Clear button');
+    chat.send();
+
+    expect(fake.requests[0]).toMatchObject({ conversationId: null, agent: 'claude', planFirst: true });
+    expect(chat.messages()[1].role).toBe('claude');
+    // Claude's work shows in the reply, as when ALICE asks it.
+    fake.streams[0].next({ type: 'approval', id: 'a1', title: 'Edit chat.html', detail: '+ <button>' });
+    expect(chat.messages()[1].work?.length).toBe(1);
+    fake.streams[0].next({ type: 'done', conversationId: 15, reply: 'Added it.', imageUrl: null });
+    fake.streams[0].complete();
+    expect(chat.messages()[1].text).toBe('Added it.');
+    expect(chat.canMarkVoice(1)).toBe(false); // Claude's replies never train her voice
+  });
+
+  it('Claude: Plan first is only sent in chats with Claude', () => {
+    const chat = create();
+    chat.planFirst.set(true);
+    chat.draft.set('Hi');
+    chat.send();
+    expect(fake.requests[0].planFirst).toBeUndefined();
+  });
+
+  it('Claude: a reopened chat of Claude\'s is with Claude', () => {
+    localStorage.setItem('alice.conversationId', '15');
+    fake.storedMessages = [
+      { id: 40, role: 'user', text: 'Add a Clear button', createdAt: '2026-11-16T10:00:00Z', imageUrl: null },
+      { id: 41, role: 'claude', text: 'Added it.', createdAt: '2026-11-16T10:00:05Z', imageUrl: null },
+    ];
+    const chat = create();
+    expect(chat.agent()).toBe('claude');
+  });
+
   it('sends a different request id for each message', () => {
     const chat = create();
     chat.draft.set('One');

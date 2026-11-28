@@ -7,7 +7,7 @@ namespace ALICE.Server.Controllers;
 
 // What Angular gets back when it lists chats or reopens one.
 // UpdatedAt: when its newest message was written. Snippet: when searching, the matching bit of a message.
-// Agent: who the chat is with, "alice" or "dewey".
+// Agent: who the chat is with, "alice", "dewey" or "claude".
 public record ConversationInfo(int Id, string Title, DateTime CreatedAt, DateTime UpdatedAt, string? Snippet = null,
     string Agent = Conversation.Alice);
 public record RenameRequest(string? Title);
@@ -40,9 +40,9 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
 
         if (query.Length > 0)
         {
-            // Your messages and ALICE's (or DEWEY's) replies that contain the words (newest first).
+            // Your messages and the replies (ALICE, DEWEY or Claude) that contain the words (newest first).
             var hits = await db.Messages
-                .Where(m => (m.Role == "user" || m.Role == "alice" || m.Role == Conversation.Dewey)
+                .Where(m => (m.Role == "user" || m.Role == "alice" || m.Role == Conversation.Dewey || m.Role == Conversation.Claude)
                             && m.Text.ToLower().Contains(query))
                 .OrderByDescending(m => m.Id)
                 .Take(500)
@@ -113,7 +113,7 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
     }
 
     // GET /api/conversations/12/messages → that chat's messages, oldest first.
-    // Only your messages and ALICE's or DEWEY's replies ("[memory]" notes are for ALICE, not the screen).
+    // Only your messages and the replies (ALICE, DEWEY or Claude) ("[memory]" notes are for ALICE, not the screen).
     // Select(...) picks just these columns, so image bytes are NOT loaded here.
     [HttpGet("{id:int}/messages")]
     public async Task<ActionResult<List<StoredMessage>>> Messages(int id)
@@ -122,7 +122,7 @@ public class ConversationsController(AliceDbContext db) : ControllerBase
             return NotFound();
 
         var rows = await db.Messages
-            .Where(m => m.ConversationId == id && (m.Role == "user" || m.Role == "alice" || m.Role == Conversation.Dewey))
+            .Where(m => m.ConversationId == id && (m.Role == "user" || m.Role == "alice" || m.Role == Conversation.Dewey || m.Role == Conversation.Claude))
             .OrderBy(m => m.Id)
             .Select(m => new
             {

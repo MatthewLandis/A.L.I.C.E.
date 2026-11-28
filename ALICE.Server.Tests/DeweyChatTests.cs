@@ -103,3 +103,16 @@ public class DeweyChatTests
         Assert.Equal(DeweyChat.StoppedMark, reply.Text);
     }
 }
+
+// Who a new chat is with.
+public class ConversationAgentTests
+{
+    [Theory]
+    [InlineData(null, "alice")]
+    [InlineData("alice", "alice")]
+    [InlineData("dewey", "dewey")]
+    [InlineData("claude", "claude")]
+    [InlineData("someone-else", "alice")]   // unknown: ALICE
+    public void A_new_chat_is_with_who_you_picked(string? requested, string agent) =>
+        Assert.Equal(agent, Conversation.AgentFrom(requested));
+}

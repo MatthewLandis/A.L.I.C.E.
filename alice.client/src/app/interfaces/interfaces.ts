@@ -4,8 +4,8 @@ export interface ChatResponse {
   imageUrl: string | null; // set when ALICE created an image
 }
 
-// Who a chat is with: ALICE, or DEWEY (her organizer, on his own model).
-export type Agent = 'alice' | 'dewey';
+// Who a chat is with: ALICE, DEWEY (her organizer, on his own model), or Claude directly (the coding agent).
+export type Agent = 'alice' | 'dewey' | 'claude';
 
 export interface ChatMessage {
   id?: number;                 // the saved message's id: yours for Edit / Regenerate, hers for 👍 / ✏️ (not set in temporary chats)
@@ -130,6 +130,7 @@ export interface ChatRequest {
   temporary: boolean;  // true = nothing is saved and memory can't change
   history?: { role: ChatMessage['role']; text: string }[]; // only for temporary chats
   agent?: Agent; // who a NEW chat is with (the server ignores it for existing chats)
+  planFirst?: boolean; // chats with Claude: Claude shows a plan to approve before changing anything
   attachments?: { name: string; contentType: string; base64: string }[];
   answerAgainFrom?: number; // Edit / Regenerate: answer this saved message again (everything after it is removed)
   secondOpinion?: SecondOpinionMode; // Claude's second opinion (the server treats a missing value as 'off')
