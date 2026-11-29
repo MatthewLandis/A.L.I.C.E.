@@ -1,5 +1,4 @@
 import { Component, input, output, signal } from '@angular/core';
-import { Icon } from './icon';
 
 // An image to show full screen: where it is, and the file name to use when you save it.
 export interface ViewedImage {
@@ -12,7 +11,6 @@ export interface ViewedImage {
 // Use it in HTML as:  <app-image-viewer [image]="img" (closed)="..." />
 @Component({
   selector: 'app-image-viewer',
-  imports: [Icon],
   templateUrl: './image-viewer.html',
   styleUrl: './image-viewer.css',
   host: { '(document:keydown.escape)': 'closed.emit()' },

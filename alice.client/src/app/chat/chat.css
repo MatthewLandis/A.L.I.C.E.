@@ -68,6 +68,12 @@ header::after {
   cursor: pointer;
 }
 
+.agent-picker img {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
 .agent-picker .name {
   letter-spacing: 0.12em;
 }
@@ -126,7 +132,7 @@ header::after {
 }
 
 /* Only on phones, where there's no room for the word. */
-.toggle app-icon {
+.toggle .bx {
   display: none;
 }
 
@@ -777,7 +783,7 @@ form button.attach:hover {
     gap: 0;
   }
 
-  .agent-picker app-agent-icon {
+  .agent-picker img {
     display: none;
   }
 
@@ -826,7 +832,7 @@ form button.attach:hover {
     border: 0;
   }
 
-  .toggle app-icon {
+  .toggle .bx {
     display: block;
     color: var(--text-faded);
   }

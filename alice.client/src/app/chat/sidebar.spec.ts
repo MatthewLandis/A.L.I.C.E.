@@ -36,7 +36,8 @@ describe('Sidebar', () => {
     ]);
     const icons = [...el.querySelectorAll('button.chat')].map((b) => b.querySelector('.agent')?.getAttribute('aria-label') ?? null);
     expect(icons).toEqual(['A.L.I.C.E.', 'D.E.W.E.Y.', 'Claude', 'A.L.I.C.E.']);
-    expect(el.querySelectorAll('.agent svg').length).toBe(4);
+    const images = [...el.querySelectorAll('.agent img')].map((img) => img.getAttribute('src'));
+    expect(images).toEqual(['alice', 'dewey', 'claude', 'alice'].map((name) => `/images/icons/${name}.png`));
     expect(el.querySelectorAll('.title')[1].textContent).toBe('Tidy up'); // just the name
   });
 

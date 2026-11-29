@@ -8,8 +8,6 @@ import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons, copyText } from './copy-buttons';
 import { Sidebar, isWideScreen } from './sidebar';
 import { readSavedChat, saveChat } from './saved-chat';
-import { AgentIcon } from './agent-icon';
-import { Icon } from './icon';
 import { ImageViewer, ViewedImage } from './image-viewer';
 import { applyAgentEvent, groupWork, isAgentEvent, toolSummary, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
@@ -20,7 +18,7 @@ const USER_NAME = 'Matthew';
 
 @Component({
   selector: 'app-chat',
-  imports: [DatePipe, FormsModule, MarkdownPipe, CopyButtons, Sidebar, AgentIcon, Icon, ImageViewer], // step 2: hands them to the HTML
+  imports: [DatePipe, FormsModule, MarkdownPipe, CopyButtons, Sidebar, ImageViewer], // step 2: hands them to the HTML
   templateUrl: './chat.html',
   styleUrls: ['./chat.css', './cards.css'],
   // Coming back to the page: check the time again, so it doesn't still say "Good morning" in the evening.

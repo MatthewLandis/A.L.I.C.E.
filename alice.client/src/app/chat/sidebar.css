@@ -35,16 +35,10 @@ aside {
   }
 }
 
-/* The small line icons here, drawn in the color of the text next to them. */
-svg {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+/* The New chat, Memory and Journal icons. (Rename and Delete keep the smaller size from styles.css.) */
+.new .bx,
+.pages .bx {
+  font-size: 22px;
 }
 
 button {
@@ -119,12 +113,11 @@ aside:hover .close,
   margin: 0 20px 12px;
 }
 
-.search svg {
+.search .bx {
   position: absolute;
   top: 50%;
   left: 14px;
-  width: 18px;
-  height: 18px;
+  font-size: 18px;
   color: var(--text-faded);
   transform: translateY(-50%);
   pointer-events: none; /* clicks go through it to the box */
@@ -198,12 +191,13 @@ li.current {
 /* Whose chat it is. */
 .agent {
   display: flex;
-  color: var(--text-faded);
+  flex: none;
 }
 
-.agent app-agent-icon {
+.agent img {
   width: 20px;
   height: 20px;
+  opacity: 0.6; /* the logos are white: this makes them as faded as the text around them */
 }
 
 /* While searching: the matching text, up to 2 lines (so the word you searched for is visible). */

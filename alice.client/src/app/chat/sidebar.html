@@ -8,13 +8,13 @@
   </div>
 
   <button type="button" class="new" (click)="newChat.emit()" [disabled]="busy()">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V20M4 12H20" /></svg>
+    <i class="bx bx-plus" aria-hidden="true"></i>
     New chat
   </button>
 
   <!-- Search: titles AND what was said in the chats (any case). -->
   <div class="search">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21" /></svg>
+    <i class="bx bx-search" aria-hidden="true"></i>
     <input type="search" placeholder="Search chats" aria-label="Search chats"
            [value]="query()" (input)="onSearch($any($event.target).value)"
            (keydown.escape)="clearSearch()" />
@@ -49,12 +49,12 @@
           </span>
           <!-- Who the chat is with: their icon at the end, so all the names line up. -->
           <span class="agent" role="img" [attr.aria-label]="names[chat.agent ?? 'alice']">
-            <app-agent-icon [agent]="chat.agent ?? 'alice'" />
+            <img [src]="'/images/icons/' + (chat.agent ?? 'alice') + '.png'" alt="" />
           </span>
         </button>
         <span class="actions">
-          <button type="button" (click)="startRename(chat)" [attr.aria-label]="'Rename ' + chat.title" title="Rename"><app-icon name="pencil" /></button>
-          <button type="button" (click)="askDelete(chat)" [attr.aria-label]="'Delete ' + chat.title" title="Delete"><app-icon name="trash" /></button>
+          <button type="button" (click)="startRename(chat)" [attr.aria-label]="'Rename ' + chat.title" title="Rename"><i class="bx bx-pencil" aria-hidden="true"></i></button>
+          <button type="button" (click)="askDelete(chat)" [attr.aria-label]="'Delete ' + chat.title" title="Delete"><i class="bx bx-trash" aria-hidden="true"></i></button>
         </span>
         }
       </li>
@@ -68,11 +68,11 @@
   <!-- The other pages. -->
   <div class="pages">
     <a routerLink="/memory" routerLinkActive="current" ariaCurrentWhenActive="page">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 22 8 12 13 2 8ZM2 12 12 17 22 12M2 16 12 21 22 16" /></svg>
+      <i class="bx bx-layer" aria-hidden="true"></i>
       Memory
     </a>
     <a routerLink="/journal" routerLinkActive="current" ariaCurrentWhenActive="page">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5V19C5 18 9 18 12 20 15 18 19 18 22 19V5C19 4 15 4 12 6ZM12 6V20" /></svg>
+      <i class="bx bx-book-open" aria-hidden="true"></i>
       Journal
     </a>
   </div>
