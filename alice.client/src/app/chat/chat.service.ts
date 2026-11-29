@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, retry, throwError, timer } from 'rxjs';
-import { ChatRequest, ChatResponse, ConversationInfo, Finding, StoredMessage, StreamEvent, UndoResult, VoiceMark } from '../interfaces/interfaces';
+import { ChatRequest, ConversationInfo, Finding, StoredMessage, StreamEvent, UndoResult, VoiceMark } from '../interfaces/interfaces';
 
 // When the app starts, the page can load before the .NET server is listening. The dev proxy then
 // answers with an error (or nothing). Keep trying every 2 seconds for up to 30 seconds, so the
@@ -21,11 +21,6 @@ function waitForServer<T>(request: Observable<T>): Observable<T> {
 @Injectable({ providedIn: 'root' })
 export class ChatService {
   private readonly http = inject(HttpClient);
-
-  // conversationId is null for the first message of a new chat. (Waits for the whole reply.)
-  send(conversationId: number | null, message: string): Observable<ChatResponse> {
-    return this.http.post<ChatResponse>('/api/chat', { conversationId, message });
-  }
 
   // Sends a message and receives ALICE's reply piece by piece ("streaming").
   // HttpClient can't read a reply while it's still arriving, so this uses the browser's fetch().

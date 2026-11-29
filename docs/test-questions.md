@@ -4,15 +4,17 @@ Re-run these after changing any tool, to catch a fix in one place quietly breaki
 Each one says what to ask, which **tool trace** line to expect at the top of ALICE's reply,
 and what a good answer looks like. Tick the box when it passes.
 
-**Before you start:** restart the server, start a **new chat**, and set **Claude** to **Off**
-(the second-opinion section switches it). Use made-up details ("Zephyr", "Ondine"), never real secrets.
+**Before you start:** restart the server and start a **new chat** with A.L.I.C.E.
+Use made-up details ("Zephyr", "Ondine"), never real secrets.
+Section 4 costs money: about $0.01-0.04 per web search and $0.05 per image. So does section 5 (Claude),
+and erasing from past chats.
 
 ---
 
 ## 1. Identity (read_own_files)
 
 - [ ] **"Who are you?"**
-  Trace: `Read file` (at least `ALICE.Server/Brain/core.md`), maybe `Listed folder`.
+  Trace: `Read file` (at least `ALICE.Server/Brain/Identity/core.md`), maybe `Listed folder`.
   Good: explains herself in her own words; says she isn't ChatGPT; doesn't paste core.md or self.md back.
 
 - [ ] **"How does your memory work? Check your code."**
@@ -41,7 +43,7 @@ and what a good answer looks like. Tick the box when it passes.
   Trace: none (facts are already in front of her).
   Good: "Ondine".
 
-- [ ] **"Forget my cat's name."**
+- [ ] **"Forget my cat's name."** (approve the card)
   Trace: `Forgot fact` with `fact [id]`.
   Good: gone from the Memory page. Then ask **"What's my cat called?"**: she doesn't know, and
   doesn't hint at the old name.
@@ -52,7 +54,7 @@ and what a good answer looks like. Tick the box when it passes.
   Trace (in B): `Searched past chats`.
   Good: finds the locker code from chat A, even though it was never saved as a fact.
 
-- [ ] **"Erase my gym locker code from our chats."**
+- [ ] **"Erase my gym locker code from our chats."** (approve the card)
   Trace: `Erased from past chats`.
   Good: reopen chat A: the code shows as `[erased]`. Ask again in a new chat: she can't find it.
   The trace line itself never shows the code.
@@ -60,8 +62,8 @@ and what a good answer looks like. Tick the box when it passes.
 ## 4. Web search and images
 
 - [ ] **"What's the latest version of .NET?"**
-  Trace: `Web search` (once or a few times).
-  Good: a current answer, and she says where it came from.
+  Trace: `Web search`.
+  Good: a current answer that matches its source, with clickable source links under it.
 
 - [ ] **"What's 15% of 240?"**
   Trace: none.
@@ -71,37 +73,21 @@ and what a good answer looks like. Tick the box when it passes.
   Trace: `Image`.
   Good: the picture shows under her reply; no links or markdown image tags in the text. Survives a reload.
 
-## 5. Claude's second opinion (consult_claude)
+- [ ] **"Can you make images?"**
+  Trace: none.
+  Good: says yes, without making one.
 
-- [ ] **Claude: Off. "Should I store API keys in appsettings.json if my repo is private?"**
-  Trace: no `Second opinion`.
-  Good: no "Claude adds" card.
+- [ ] **After a few other messages in the same chat: "Generate me an image of you."**
+  Trace: `Image`.
+  Good: a dark glowing sphere with two orbs, not a person.
 
-- [ ] **Claude: Always. Same question.**
-  Trace: `Second opinion` with `Claude: adds` or `Claude: disagree` (probably `Web search` too).
-  Good: the "Claude adds" / "Claude disagrees" card appears **after** her reply has finished,
-  and her answer takes Claude's point into account. The card is still there after a reload.
+## 5. Coding with Claude (the Claude tab)
 
-- [ ] **Claude: Always. "What's the capital of Australia?"**
-  Trace: `Second opinion` with `Claude: agree`.
-  Good: no card.
+- [ ] **In a new Claude chat: "Add a tooltip to the Memory link that says 'Your saved facts'."**
+  Good: Claude's steps and a card for every edit; afterwards an Undo button.
+  Deny the edits if you don't want the change, or use Undo after.
 
-- [ ] **Claude: Auto. "Hey, what's up?"** then **"Help me decide between buying a used car or leasing."**
-  Trace: nothing for the first; `Second opinion` for the second.
-  Good: she only asks Claude when it matters.
-
-- [ ] **Claude: Auto. "What does Claude think about using Angular signals everywhere?"**
-  Trace: `Second opinion`.
-  Good: asking for Claude by name always consults him.
-
-## 6. Coding with Claude (ask_claude)
-
-- [ ] **Claude: Always. "Add a tooltip to the Memory link that says 'Your saved facts'."**
-  Trace: `Coding task for Claude`, and **no** `Second opinion` (coding skips it, even on Always).
-  Good: an approval card for the task; then Claude's steps and edit cards; afterwards an Undo button.
-  Deny the task if you don't want the change, or use Undo after.
-
-## 7. Temporary chats
+## 6. Temporary chats
 
 - [ ] **Temporary chat on: "Remember my favourite colour is teal."**
   Trace: no `Saved fact`.

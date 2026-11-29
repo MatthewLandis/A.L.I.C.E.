@@ -14,15 +14,11 @@ describe('agent-work', () => {
     expect(msg.work?.map((w) => w.kind)).toEqual(['narration', 'step', 'file_change']);
   });
 
-  it("shows Claude's second opinion on the reply (also when a saved chat is reopened)", () => {
-    const msg = replay([
-      { type: 'second_opinion', verdict: 'disagree', note: "I'd say basalt.",
-        points: [{ claim: 'Granite is best', issue: 'Depends on use', severity: 'medium', howToCheck: 'Ask' }] },
-    ]);
-    expect(msg.secondOpinion?.verdict).toBe('disagree');
-    expect(msg.secondOpinion?.note).toBe("I'd say basalt.");
-    expect(msg.secondOpinion?.points.length).toBe(1);
-    expect(msg.work).toBeUndefined(); // not part of Claude's coding timeline
+  it('skips events from older versions, so a saved chat still opens', () => {
+    const old = { type: 'second_opinion', verdict: 'disagree', note: 'x', points: [] } as unknown as AgentEvent;
+    const msg = replay([old, { type: 'tool_use', tool: 'web_search', label: 'Web search' }, old]);
+    expect(msg.role).toBe('alice');
+    expect(msg.tools?.length).toBe(1);
   });
 
   it('keeps every tool ALICE used, in order, and sums them up on one line', () => {
@@ -32,11 +28,10 @@ describe('agent-work', () => {
       { type: 'tool_use', tool: 'web_search', label: 'Web search' },
       { type: 'tool_use', tool: 'read_file', label: 'Read file', detail: 'ALICE.Server/Services/SelfFiles.cs' },
       { type: 'tool_use', tool: 'read_file', label: 'Read file', detail: 'ALICE.Server/Program.cs' },
-      { type: 'tool_use', tool: 'consult_claude', label: 'Second opinion', detail: 'Claude: agree' },
     ]);
-    expect(msg.tools?.length).toBe(6);
+    expect(msg.tools?.length).toBe(5);
     expect(msg.tools?.[1].detail).toBe('ALICE.Server/Identity/ALICE.md');
-    expect(toolSummary(msg.tools)).toBe('Web search ×2 · Read file ×3 · Second opinion');
+    expect(toolSummary(msg.tools)).toBe('Web search ×2 · Read file ×3');
     expect(msg.work).toBeUndefined(); // not part of Claude's coding timeline
   });
 

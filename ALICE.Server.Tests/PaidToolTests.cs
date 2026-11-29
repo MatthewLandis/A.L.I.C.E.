@@ -401,7 +401,6 @@ public class OpenAIToolsTests
         Assert.Contains(PaidTools.Rules, rules);
         Assert.Contains(SelfFileTools.Rules, rules);
         Assert.DoesNotContain(ClaudeTools.Rules, rules);
-        Assert.DoesNotContain(ConsultTools.Rules, rules);
         // She can't call the paid tools herself: only PaidToolChooser starts them.
         Assert.DoesNotContain(VoiceTraining.ToolDefinitions(), t => PaidTools.IsPaidTool(t.FunctionName));
     }

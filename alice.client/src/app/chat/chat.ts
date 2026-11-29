@@ -440,7 +440,7 @@ export class Chat {
     const msg = this.messages()[index];
     return !!msg && msg.role === 'alice' && msg.id !== undefined && !this.temporary()
       && !(this.sending() && index === this.messages().length - 1)
-      && !msg.tools?.length && !msg.work?.length && !msg.secondOpinion
+      && !msg.tools?.length && !msg.work?.length
       && !!msg.text && !msg.text.endsWith('*(stopped)*');
   }
 

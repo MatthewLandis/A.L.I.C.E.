@@ -4,7 +4,7 @@ using ALICE.Server.Brain;
 
 namespace ALICE.Server.Services;
 
-// The tool trace under each reply ("Web search ×2 · Read file ×3 · Second opinion").
+// The tool trace under each reply ("Web search ×2 · Read file ×3").
 // Every tool ALICE uses becomes one "tool_use" event: shown live, and saved with her reply.
 //
 // Privacy: the trace never repeats fact text or search words. Erasing something (forget with erase,
@@ -39,15 +39,10 @@ public static class ToolTrace
             HistoryTools.EraseName => new(name, "Erased from past chats", null),
             SelfFileTools.Name when Str("action") == "list" => new("list_folder", "Listed folder", Path(Str("path"))),
             SelfFileTools.Name => new("read_file", "Read file", Path(Str("path"))),
-            ConsultTools.Name => new(name, "Second opinion", null),
             ClaudeTools.Name => new(name, "Coding task for Claude", null),
             _ => new(name, name, null),
         };
     }
-
-    // A second opinion's trace line also says what Claude concluded.
-    public static Use WithVerdict(Use use, string? verdict) =>
-        verdict is null ? use : use with { Detail = $"Claude: {verdict}" };
 
     private static string Path(string? path) =>
         string.IsNullOrWhiteSpace(path) ? "(project folder)" : path.Trim().Replace('\\', '/');

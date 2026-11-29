@@ -11,7 +11,7 @@ public class Disagreement
     // The day it happened (the same day as the journal entry that found it).
     public DateOnly Day { get; set; }
 
-    // Who she disagreed with: "user" or "claude" (a second opinion on her draft).
+    // Who she disagreed with: "user". Older ones can be "claude", from when Claude could check her drafts.
     public string With { get; set; } = "";
 
     public string Topic { get; set; } = "";

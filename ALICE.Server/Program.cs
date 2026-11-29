@@ -9,7 +9,6 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 
 builder.Services.AddControllers();
-builder.Services.AddOpenApi();
 
 // ALICE's brain: OpenAI's Responses API. The model name is passed with each request.
 _ = builder.Configuration["OpenAI:Model"]
@@ -85,17 +84,6 @@ builder.Services.AddSingleton<ClaudeAgentClient>();
 builder.Services.AddSingleton<ApprovalBroker>();
 builder.Services.AddHostedService<AgentWorkerHost>();
 
-// Claude's second opinion (consult_claude): calls the Claude API directly, with the same model
-// as the coding agent. Turned off (IsAvailable = false) when there's no Anthropic API key.
-var criticSettings = new CriticSettings();
-builder.Configuration.GetSection("Critic").Bind(criticSettings);
-builder.Services.AddSingleton(criticSettings);
-builder.Services.AddSingleton<IClaudeCritic>(sp =>
-{
-    string? key = sp.GetRequiredService<IConfiguration>()["Anthropic:ApiKey"];
-    var client = string.IsNullOrWhiteSpace(key) ? null : new Anthropic.AnthropicClient { ApiKey = key };
-    return new ClaudeCritic(client, agentSettings, criticSettings, sp.GetRequiredService<ILogger<ClaudeCritic>>());
-});
 // ALICE's identity: Brain/Identity/core.md (yours, fixed) + self.md (hers, evolving), joined by her callosum
 // and re-read when they change.
 // SelfModel is how self.md gets changed, keeping every version. Also her read-only view of her own project.
@@ -147,15 +135,7 @@ using (var scope = app.Services.CreateScope())
 app.UseDefaultFiles();
 app.MapStaticAssets();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-}
-
 app.UseHttpsRedirection();
-
-app.UseAuthorization();
 
 app.MapControllers();
 

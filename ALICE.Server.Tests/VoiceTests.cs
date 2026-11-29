@@ -64,7 +64,7 @@ public class VoiceTests
         // ...but you may rewrite another AI's reply: the rewrite is your writing.
         Assert.IsType<NoContentResult>(await api.Mark(4, new VoiceMarkRequest("rewritten", "  Why did the chicken cross the road?  ")));
         Assert.Equal("Why did the chicken cross the road?", db.VoiceMarks.Single(v => v.MessageId == 4).Text);
-        Assert.Equal(new VoiceCounts(1, 1), await api.Counts());
+        Assert.Equal([VoiceMark.Approved, VoiceMark.Rewritten], db.VoiceMarks.OrderBy(v => v.MessageId).Select(v => v.Kind));
     }
 
     [Fact]

@@ -20,7 +20,6 @@ public class ToolTraceTests
     [InlineData("update_memory", """{"id":3,"fact":"User's bank PIN is 1234"}""")]
     [InlineData("search_history", """{"query":"bank PIN"}""")]
     [InlineData("erase_history", """{"text":"bank PIN 1234"}""")]
-    [InlineData("consult_claude", """{"question":"bank PIN?","draft":"1234","reason":"r"}""")]
     [InlineData("ask_claude", """{"task":"store the PIN 1234","new_session":true,"plan_first":false}""")]
     public void Never_repeats_facts_search_words_or_tasks(string tool, string arguments)
     {
@@ -34,13 +33,6 @@ public class ToolTraceTests
     {
         Assert.Equal("fact [3]", ToolTrace.Describe("update_memory", Test.Args("""{"id":3,"fact":"x"}""")).Detail);
         Assert.Equal("fact [7]", ToolTrace.Describe("forget_memory", Test.Args("""{"id":7,"erase":true}""")).Detail);
-    }
-
-    [Fact]
-    public void A_second_opinion_shows_Claudes_verdict()
-    {
-        var use = ToolTrace.WithVerdict(ToolTrace.Describe("consult_claude", Test.Args("{}")), "disagree");
-        Assert.Equal(("Second opinion", "Claude: disagree"), (use.Label, use.Detail));
     }
 
     [Fact]

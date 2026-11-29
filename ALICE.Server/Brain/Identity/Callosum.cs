@@ -16,7 +16,6 @@ public class Callosum(string identityFolder)
         WebSearchTools.Rules,
         ImageTools.Rules,
         ClaudeTools.Rules,
-        ConsultTools.Rules,
         SelfFileTools.Rules);
 
     // The same for her OWN model, whose web search and images work differently, and without Claude.

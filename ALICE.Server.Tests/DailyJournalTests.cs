@@ -168,7 +168,7 @@ public class DailyJournalTests
     public async Task Write_saves_the_days_disagreements_with_the_entry()
     {
         using var db = Test.Db();
-        var ai = new FakeJournalAI { Found = [Found(), Found("still_disagree", "claude", "Dating advice")] };
+        var ai = new FakeJournalAI { Found = [Found(), Found("still_disagree", topic: "Dating advice")] };
         AddMessage(db, "user", "Hello", new DateTime(2026, 11, 20, 9, 0, 0, DateTimeKind.Utc));
 
         await Journal(db, ai).Write(Day, replace: false);
@@ -177,7 +177,7 @@ public class DailyJournalTests
         Assert.Equal(2, saved.Count);
         Assert.All(saved, d => Assert.Equal(Day, d.Day));
         Assert.Equal(("user", "fact_corrected", "I'm sick."), (saved[0].With, saved[0].Outcome, saved[0].TheirPosition));
-        Assert.Equal(("claude", "still_disagree"), (saved[1].With, saved[1].Outcome));
+        Assert.Equal(("user", "still_disagree"), (saved[1].With, saved[1].Outcome));
     }
 
     [Fact]
@@ -219,39 +219,6 @@ public class DailyJournalTests
     {
         var found = Enumerable.Range(0, 30).Select(_ => Found()).ToList();
         Assert.Equal(DailyJournal.MaxDisagreementsPerDay, DailyJournal.Disagreements(Day, found).Count);
-    }
-
-    [Fact]
-    public void The_journal_shows_Claudes_second_opinion_before_her_reply()
-    {
-        string log = """
-            [{"type":"tool_use","tool":"consult","label":"Second opinion"},
-             {"type":"second_opinion","verdict":"disagree","note":"I'd not push dating yet.",
-              "points":[{"claim":"Date now","issue":"Ignores his stated reason","severity":"high","howToCheck":"Ask him"}]}]
-            """;
-        var messages = new List<DayMessage>
-        {
-            new(1, "Chat", "user", "Should I date?", DateTime.UtcNow),
-            new(1, "Chat", "alice", "Yes, start now.", DateTime.UtcNow, log),
-        };
-
-        string input = DailyJournal.BuildInput(Day, "me", "- facts", null, messages, TimeZoneInfo.Utc);
-
-        int claude = input.IndexOf("Claude (second opinion on my draft): disagree. I'd not push dating yet.");
-        Assert.True(claude > 0);
-        Assert.Contains("[high] Date now: Ignores his stated reason", input);
-        Assert.True(claude < input.IndexOf("ALICE: Yes, start now."));
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("not json")]
-    [InlineData("""{"type":"second_opinion"}""")]
-    [InlineData("""[{"type":"tool_use","label":"Web search"}]""")]
-    public void Logs_without_a_second_opinion_add_nothing(string? log)
-    {
-        Assert.Empty(DailyJournal.SecondOpinions(log));
     }
 
     [Fact]

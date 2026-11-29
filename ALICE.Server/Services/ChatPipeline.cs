@@ -21,8 +21,6 @@ public record ChatRequest(
     List<HistoryItem>? History = null,
     List<AttachmentUpload>? Attachments = null,
     int? AnswerAgainFrom = null,    // Edit / Regenerate: answer this saved message of yours again (Message = its text)
-    string? SecondOpinion = null,   // Claude's second opinion: "off" (default), "auto" or "always". The page no longer
-                                    // sends it (its picker is removed for now), so A.L.I.C.E. never consults Claude.
     string? Agent = null,           // who a NEW chat is with: "alice" (default), "dewey" or "claude"; ignored for existing chats
     string? ClaudeSession = null);  // TEMPORARY chats with Claude: the session to continue (the browser keeps it)
 
@@ -42,12 +40,11 @@ public record ChatResponse(int? ConversationId, string Reply, string? ImageUrl, 
 public class ConversationNotFoundException(int id) : Exception($"Conversation {id} does not exist.");
 
 // Everything that happens for one message, from saving it to saving ALICE's reply.
-// Used by ChatController for both the normal endpoint and the streaming endpoint
-// (onDelta = null means "don't stream").
+// Used by ChatController (onDelta = null means "don't stream").
 public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
-    ConversationLocks locks, IEmbedder embedder, ClaudeAgentClient claude, ApprovalBroker approvals,
-    IClaudeCritic critic, Callosum callosum, SelfFiles selfFiles, OllamaChat ownModel, DeweyChat dewey, DeweyInspector inspector, AgentSettings agentSettings,
+    ConversationLocks locks, ClaudeAgentClient claude, ApprovalBroker approvals,
+    Callosum callosum, SelfFiles selfFiles, OllamaChat ownModel, DeweyChat dewey, DeweyInspector inspector, AgentSettings agentSettings,
     IOpenAITools openAITools, IPaidToolUsage paidToolUsage, PaidToolChooser toolChooser,
     IWebHostEnvironment env, ILogger<ChatPipeline> logger)
 {
@@ -82,12 +79,6 @@ public class ChatPipeline(
     private decimal claudeCost;   // what Claude tasks cost during this message (from the Agent SDK's estimate)
     private readonly List<JsonElement> agentLog = [];   // everything Claude showed, saved on the reply
 
-    // Claude's second opinion (consult_claude).
-    private string secondOpinion = "off";   // "off", "auto" or "always" (from the request)
-    private string consultContext = "";     // what Claude reads besides the question and draft: facts, summary, recent chat
-    private bool consulted;                 // at most one second opinion per message
-    private string? consultVerdict;         // Claude's verdict, for the tool trace
-
     // onDelta: receives each piece of ALICE's reply text (streaming).
     // onEvent: receives other live events for the chat, like Claude's progress and approval cards.
     public async Task<ChatResponse> Handle(ChatRequest request, Func<string, Task>? onDelta = null,
@@ -95,7 +86,6 @@ public class ChatPipeline(
     {
         this.onEvent = onEvent;
         this.cancel = cancel;
-        secondOpinion = request.SecondOpinion is "auto" or "always" ? request.SecondOpinion : "off";
         List<Attachment> uploads = DecodeAttachments(request.Attachments);   // checked before anything is saved
 
         // Temporary chats: nothing is saved, with whoever you picked.
@@ -177,6 +167,8 @@ public class ChatPipeline(
             var recent = await db.Messages
                 .Where(m => m.ConversationId == conversation.Id && m.Id > conversation.SummarizedUpToId)
                 .OrderBy(m => m.Id)
+                // only what's needed below: the search data (embeddings) alone is about 6 KB per message
+                .Select(m => new Message { Id = m.Id, Role = m.Role, Text = m.Text, ContextTokens = m.ContextTokens })
                 .ToListAsync();
             recent = await FoldIfNeeded(conversation, recent);
             visibleIds = recent.Select(m => m.Id).ToList();
@@ -200,7 +192,6 @@ public class ChatPipeline(
 
             string referenceData = ReferenceData.Build(MemoryTools.Describe(memories), conversation.Summary, await LatestJournal());
             chatSoFar = recent.Where(m => m.Role is "user" or "alice").Select(m => new HistoryItem(m.Role, m.Text)).ToList();
-            consultContext = ConsultContext(referenceData, chatSoFar);
             List<ResponseItem> input =
             [
                 ResponseItem.CreateUserMessageItem(referenceData),
@@ -252,9 +243,8 @@ public class ChatPipeline(
             await db.SaveChangesAsync();
             ai.LogUsage(cost);
 
-            // 8. Make both messages findable by meaning right away (if this fails, the background job catches up).
-            await EmbedNow(userMessage, aliceMessage);
-
+            // (EmbeddingBackfill makes both messages findable by meaning within about 5 minutes, so you don't
+            // wait for it here. Keyword search finds them right away.)
             string? imageUrl = newImage is null ? null : $"/api/images/{newImage.Id}";
             return new ChatResponse(conversation.Id, reply, imageUrl, userMessage.Id, aliceMessage.Id, ownModel.Enabled);
         }
@@ -426,7 +416,6 @@ public class ChatPipeline(
         var memories = await db.Memories.OrderBy(m => m.Id).ToListAsync();
         string referenceData = ReferenceData.Build(MemoryTools.Describe(memories), null, await LatestJournal());
         chatSoFar = (request.History ?? []).TakeLast(MaxTemporaryHistory).Append(new HistoryItem("user", request.Message)).ToList();
-        consultContext = ConsultContext(referenceData, chatSoFar);
         List<ResponseItem> input =
         [
             ResponseItem.CreateUserMessageItem(referenceData),
@@ -485,15 +474,6 @@ public class ChatPipeline(
             if (onEvent is not null)
                 options.Tools.Add(ClaudeTools.Definition);
         }
-        // Claude's second opinion: only when you turned it on. It changes nothing, so any chat may use it.
-        // "Always" is an instruction, not a forced tool call, so coding requests can go straight to ask_claude.
-        if (secondOpinion != "off" && critic.IsAvailable)
-        {
-            options.Tools.Add(ConsultTools.Definition);
-            if (secondOpinion == "always")
-                options.Instructions += "\n\n" + ConsultTools.AlwaysNote;
-        }
-
         foreach (var item in input)
             options.InputItems.Add(item);
 
@@ -555,8 +535,7 @@ public class ChatPipeline(
                 string result = await RunTool(call.FunctionName, call.FunctionArguments, memoryTools);
                 logger.LogInformation("Tool {Tool} → {Result}", call.FunctionName, result.Split('\n')[0]);
                 options.InputItems.Add(ResponseItem.CreateFunctionCallOutputItem(call.CallId, result));
-                var use = ToolTrace.Describe(call.FunctionName, call.FunctionArguments);
-                await Trace(call.FunctionName == ConsultTools.Name ? ToolTrace.WithVerdict(use, consultVerdict) : use);
+                await Trace(ToolTrace.Describe(call.FunctionName, call.FunctionArguments));
             }
         }
 
@@ -753,8 +732,6 @@ public class ChatPipeline(
             (SelfFileTools.Name, _) => selfFiles.Run(arguments),
             // coding (Claude, see Services/ClaudeAgent.cs)
             (ClaudeTools.Name, true) => await AskClaude(arguments),
-            // second opinion (Claude, see Services/ClaudeCritic.cs)
-            (ConsultTools.Name, _) when secondOpinion != "off" => await ConsultClaude(arguments),
             _ => $"Unknown tool: {name}",
         };
 
@@ -818,65 +795,6 @@ public class ChatPipeline(
             logger.LogWarning(ex, "Claude task failed.");
             return $"Claude's task failed: {ex.Message}";
         }
-    }
-
-    // consult_claude: Claude checks ALICE's draft. Any addition or disagreement is shown to you on a
-    // "Claude adds" card (and saved with the reply); ALICE gets Claude's full answer to weigh.
-    private async Task<string> ConsultClaude(BinaryData arguments)
-    {
-        if (consulted)
-            return "You already asked Claude about this message. Give your answer now.";
-        consulted = true;
-
-        using JsonDocument json = JsonDocument.Parse(arguments);
-        string Get(string name) => (json.RootElement.GetProperty(name).GetString() ?? "").Trim();
-        var request = new CritiqueRequest(consultContext, Get("question"), Get("draft"), Get("reason"));
-        if (request.Draft.Length == 0)
-            return "No draft was given. Write your intended answer as the draft.";
-
-        CritiqueResult? result = await critic.Review(request, cancel);
-        if (result is null)
-            return "Claude couldn't give a second opinion right now. Answer on your own; mention it only if the user asked for Claude's view.";
-
-        claudeCost += result.CostUsd;
-        Critique c = result.Critique;
-        consultVerdict = c.Verdict;
-        if (c.ShouldShow)
-            await ShowAndRecord(JsonSerializer.SerializeToElement(new
-            {
-                type = "second_opinion",
-                verdict = c.Verdict,
-                note = c.Note,
-                points = c.Points.Select(p => new { p.Claim, p.Issue, p.Severity, p.HowToCheck }),
-            }, WebJson));
-
-        return SecondOpinionForAlice(c);
-    }
-
-    // What ALICE reads back from consult_claude.
-    public static string SecondOpinionForAlice(Critique c)
-    {
-        var text = new System.Text.StringBuilder();
-        text.AppendLine($"Claude's verdict: {c.Verdict}.");
-        text.AppendLine($"Claude's own short answer: {c.OwnAnswer}");
-        foreach (CritiquePoint p in c.Points)
-            text.AppendLine($"- [{p.Severity}] {p.Claim}: {p.Issue} (how to check: {p.HowToCheck})");
-        text.AppendLine(c.ShouldShow
-            ? $"The user sees this note from Claude under your reply: \"{c.Note}\"\n" +
-              "Weigh it honestly: improve your answer where Claude is right, check disputed facts with a web search when you can, " +
-              "and if you still disagree, say briefly why."
-            : "Claude agrees. Give your answer.");
-        return text.ToString();
-    }
-
-    // Claude's context for a second opinion: the same reference data ALICE has, plus the newest messages.
-    private const int ConsultMessages = 8;
-
-    public static string ConsultContext(string referenceData, IEnumerable<HistoryItem> messages)
-    {
-        var lines = messages.TakeLast(ConsultMessages)
-            .Select(m => $"{(m.Role == "alice" ? "ALICE" : "User")}: {ReferenceData.Clean(m.Text)}");
-        return referenceData + "\n\n<conversation>\n" + string.Join("\n\n", lines) + "\n</conversation>";
     }
 
     // ---------- attachments ----------
@@ -990,21 +908,6 @@ public class ChatPipeline(
     }
 
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
-
-    private async Task EmbedNow(params Message[] messages)
-    {
-        try
-        {
-            List<Pgvector.Vector> vectors = await embedder.Embed(messages.Select(m => m.Text).ToList());
-            for (int i = 0; i < messages.Length; i++)
-                messages[i].Embedding = vectors[i];
-            await db.SaveChangesAsync();
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Embedding new messages failed; the background job will retry.");
-        }
-    }
 
     // If this request was answered before, return that answer (null if it never got one).
     private async Task<ChatResponse?> FindAnswer(Message userMessage)

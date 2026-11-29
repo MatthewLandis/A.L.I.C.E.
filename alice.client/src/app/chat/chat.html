@@ -233,31 +233,6 @@
           }
         </div>
         }
-        <!-- Claude's second opinion: shown when Claude added something to A.L.I.C.E.'s answer or disagreed.
-             It arrives before A.L.I.C.E. writes her answer, so it waits until she has finished: Claude adds to her reply. -->
-        @if (msg.secondOpinion && !(sending() && $last)) {
-        @let op = msg.secondOpinion;
-        <aside class="second-opinion" [class.disagree]="op.verdict === 'disagree'">
-          <p class="second-opinion-title">{{ op.verdict === 'disagree' ? 'Claude disagrees' : 'Claude adds' }}</p>
-          <p>{{ op.note }}</p>
-          @if (op.points.length) {
-          <details>
-            <summary>Details ({{ op.points.length }})</summary>
-            <ul>
-              @for (p of op.points; track $index) {
-              <li>
-                <span class="severity {{ p.severity }}">{{ p.severity }}</span>
-                <strong>{{ p.claim }}</strong>: {{ p.issue }}
-                @if (p.howToCheck) {
-                <small>How to check: {{ p.howToCheck }}</small>
-                }
-              </li>
-              }
-            </ul>
-          </details>
-          }
-        </aside>
-        }
         <!-- Undo Claude's file changes from this reply (only once Claude has finished). After undoing,
              the button goes away and a "↩ …undone…" line at the end of the reply says what happened. -->
         @if (msg.undo && msg.undo.state !== 'done' && !(sending() && $last)) {

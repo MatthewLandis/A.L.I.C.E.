@@ -9,7 +9,7 @@ namespace ALICE.Server.Controllers;
 // Feedback = what you typed on a plan card ("Suggest changes"); Claude revises its plan with it.
 public record ApprovalAnswer(bool Approve, bool AllEditsToFile = false, string? Feedback = null);
 
-// Your answers to approval cards, and whether Claude's worker is running.
+// Your answers to approval cards, and Undo for Claude's file changes.
 [ApiController]
 [Route("api/agent")]
 public class AgentController(ApprovalBroker approvals, ClaudeAgentClient claude) : ControllerBase
@@ -55,8 +55,4 @@ public class AgentController(ApprovalBroker approvals, ClaudeAgentClient claude)
         // note: the line added to the reply, so the chat can show it right away (not only after a reload).
         return Ok(new { result.Restored, result.Removed, result.Skipped, Note = UndoNotes.Summary(result) });
     }
-
-    // GET /api/agent/status → { "running": true }
-    [HttpGet("status")]
-    public async Task<object> Status() => new { running = await claude.IsRunning() };
 }
