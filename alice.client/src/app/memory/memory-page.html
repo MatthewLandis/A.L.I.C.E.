@@ -22,8 +22,15 @@
       }
     </small>
   </div>
-  } @empty {
-  <p>A.L.I.C.E. doesn't remember anything about you yet.</p>
+  }
+  <!-- Only once her memories have really loaded, so it never says this by mistake. -->
+  @if (loaded() && memories().length === 0) {
+  <div class="empty">
+    <h2>Nothing saved yet</h2>
+    <p>When you tell A.L.I.C.E. something lasting, like your name or what you prefer, she can save it here.
+       You can also ask her to remember something.</p>
+    <p>You can edit or delete anything she saves. Temporary chats never change her memory.</p>
+  </div>
   }
 
   @if (usage(); as u) {

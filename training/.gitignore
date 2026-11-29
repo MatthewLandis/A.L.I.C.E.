@@ -9,6 +9,9 @@ data/raw/
 
 # Generated training files and results
 data/out/
+
+# Your saved voice marks (save_marks.py): real chats, never commit
+data/saved/
 outputs/
 *.gguf
 

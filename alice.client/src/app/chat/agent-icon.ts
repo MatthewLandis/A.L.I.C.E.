@@ -2,7 +2,7 @@ import { Component, input } from '@angular/core';
 import { Agent } from '../interfaces/interfaces';
 
 // A small line icon for each agent, drawn after their big pictures (public/images):
-// A.L.I.C.E. = her sphere with its orbit and two cores, Claude = the stacked chips, D.E.W.E.Y. = his binders.
+// A.L.I.C.E. = her sphere and its two cores, Claude = the stacked chips, D.E.W.E.Y. = his binders.
 // The pictures themselves have far too much detail to read at this size.
 // The lines use the text color around them (currentColor). Just decoration, so screen readers skip it.
 //   <app-agent-icon agent="dewey" />
@@ -13,10 +13,9 @@ import { Agent } from '../interfaces/interfaces';
          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       @switch (agent()) {
         @case ('alice') {
-          <circle cx="16" cy="16" r="9" />
-          <ellipse cx="16" cy="16" rx="15" ry="5" transform="rotate(-28 16 16)" />
-          <circle cx="13" cy="15" r="1.7" fill="currentColor" stroke="none" />
-          <circle cx="19" cy="18" r="1.7" fill="currentColor" stroke="none" />
+          <circle cx="16" cy="16" r="13" />
+          <circle cx="11.7" cy="14.6" r="2.4" fill="currentColor" stroke="none" />
+          <circle cx="20.3" cy="18.9" r="2.4" fill="currentColor" stroke="none" />
         }
         @case ('claude') {
           <path d="M16 3 29 10 16 17 3 10Z" />

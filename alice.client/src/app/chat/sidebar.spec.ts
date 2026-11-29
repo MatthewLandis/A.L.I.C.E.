@@ -27,6 +27,19 @@ describe('Sidebar', () => {
     expect(el.querySelector('li.current .title')?.textContent).toBe('Rocks');
   });
 
+  it("marks each chat with its agent's icon", () => {
+    const { el } = create([
+      { ...chats[0], id: 1 }, // no agent: A.L.I.C.E.'s
+      { ...chats[0], id: 2, title: 'Tidy up', agent: 'dewey' },
+      { ...chats[0], id: 3, title: 'Fix a bug', agent: 'claude' },
+      { ...chats[0], id: 4, title: 'Hello', agent: 'alice' },
+    ]);
+    const icons = [...el.querySelectorAll('button.chat')].map((b) => b.querySelector('.agent')?.getAttribute('aria-label') ?? null);
+    expect(icons).toEqual(['A.L.I.C.E.', 'D.E.W.E.Y.', 'Claude', 'A.L.I.C.E.']);
+    expect(el.querySelectorAll('.agent svg').length).toBe(4);
+    expect(el.querySelectorAll('.title')[1].textContent).toBe('Tidy up'); // just the name
+  });
+
   it('links to Memory and Journal, and « hides the list', () => {
     const { sidebar, el } = create();
     expect([...el.querySelectorAll('.pages a')].map((a) => a.getAttribute('href'))).toEqual(['/memory', '/journal']);

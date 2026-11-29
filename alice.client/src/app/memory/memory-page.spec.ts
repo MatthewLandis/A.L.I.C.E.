@@ -33,6 +33,27 @@ describe('MemoryPage', () => {
     expect(page.usage()?.replies).toBe(2);
   });
 
+  it('says nothing is saved only once her memories have loaded', () => {
+    const fixture = TestBed.createComponent(MemoryPage);
+    const empty = () => {
+      fixture.detectChanges();
+      return fixture.nativeElement.querySelector('.empty');
+    };
+    expect(empty()).toBeNull(); // still loading
+    http.expectOne('/api/memories').flush([]);
+    http.expectOne('/api/usage').flush(usage);
+    expect(empty()).not.toBeNull();
+  });
+
+  it("says so when her memories can't load, instead of that there are none", () => {
+    const fixture = TestBed.createComponent(MemoryPage);
+    http.expectOne('/api/memories').flush(null, { status: 500, statusText: 'Server Error' });
+    http.expectOne('/api/usage').flush(usage);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.message()).not.toBe('');
+    expect(fixture.nativeElement.querySelector('.empty')).toBeNull();
+  });
+
   it('saves an edit and reloads', () => {
     const page = create();
     page.save(fact, '  Matthew likes rocks and minerals.  ');

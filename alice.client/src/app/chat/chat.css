@@ -16,27 +16,6 @@ section {
   background: radial-gradient(ellipse 60% 60% at 75% 50%, var(--bg-glow), transparent) var(--bg);
 }
 
-.backdrop {
-  display: none;
-}
-
-/* Phones: the list opens OVER the chat, with a dark backdrop behind it. */
-@media (max-width: 767px) {
-  app-sidebar {
-    position: fixed;
-    inset: 0 auto 0 0; /* top, right, bottom, left: pinned to the left edge */
-    z-index: 20;
-  }
-
-  .backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 10;
-    background: rgb(0 0 0 / 0.6);
-  }
-}
-
 /* ---- Top bar ---- */
 header {
   position: relative;
@@ -144,6 +123,11 @@ header::after {
 
 .toggle:hover {
   border-color: var(--line);
+}
+
+/* Only on phones, where there's no room for the word. */
+.toggle app-icon {
+  display: none;
 }
 
 .toggle input {
@@ -260,7 +244,8 @@ header::after {
 
 .start .column {
   max-width: none;
-  padding: 0 0 48px;
+  gap: min(16px, 1.5vh);
+  padding: 0 0 min(40px, 3.2vh); /* closer to the message box on short windows */
 }
 
 .start .composer {
@@ -277,22 +262,32 @@ header::after {
   padding-left: 24px;
 }
 
-/* Who the agent is. The gap above always leaves room for the temporary-chat note. */
+/* Who the agent is. --gap (above it) always leaves room for the temporary-chat note.
+   min-height = the gap, the title, the acronym and four bullets: as tall for Claude, who has no acronym,
+   as for the others, so the message box doesn't move when you switch. */
 .about {
+  --gap: 44px;
   grid-area: 3 / 1;
-  padding: 44px 0 16px 24px;
+  min-height: calc(var(--gap) + 26px + 10em);
+  padding: var(--gap) 0 16px 24px;
   color: var(--text-faded);
   font-size: clamp(1rem, 2.1vh, 1.2rem); /* bigger on taller windows, so it always fits */
 }
 
 .about h2 {
-  margin-bottom: 4px;
   color: var(--text);
   font-size: 1.25em; /* a quarter bigger than the bullets */
   font-weight: 600;
 }
 
+/* What the letters of their name stand for. */
+.about p {
+  color: var(--text);
+  font-style: italic;
+}
+
 .about ul {
+  margin-top: 6px;
   padding-left: 1.2em;
 }
 
@@ -322,12 +317,18 @@ header::after {
 /* Grows with the chat's width (cqw = 1% of it) and the window's height (vh), between 2.6rem and 6rem. */
 .greeting {
   color: var(--title);
-  font: 400 clamp(2.6rem, min(6.6cqw, 10.5vh), 6rem) / 1.08 var(--serif);
+  font: 400 clamp(2.6rem, min(6.6cqw, 13vh - 28px), 6rem) / 1.08 var(--serif);
   letter-spacing: -0.01em;
 }
 
 .greeting span {
   display: block; /* each on its own line */
+}
+
+/* A line in the agent's own voice, under the greeting. */
+.tagline {
+  color: var(--text-faded);
+  font: 400 clamp(1.1rem, 2.6vh, 1.5rem) / 1.4 var(--serif);
 }
 
 /* ---- "Thinking…" spinner while ALICE's reply hasn't started yet ---- */
@@ -687,7 +688,7 @@ form button.attach:hover {
 /* From here down, the temporary-chat note can take two lines: leave room for both. */
 @container (max-width: 1100px) {
   .about {
-    padding-top: 64px;
+    --gap: 64px;
   }
 }
 
@@ -703,13 +704,27 @@ form button.attach:hover {
   }
 
   .stage.start {
-    grid-template: minmax(140px, 1fr) auto auto auto / minmax(0, 1fr);
+    grid-template: minmax(120px, 1fr) max-content auto max-content / minmax(0, 1fr);
     padding: 0 20px;
     overflow-y: auto; /* a very short window scrolls instead of squeezing everything */
   }
 
+  /* Just the title and the full name here, centered like the greeting: without the bullets, the picture
+     gets the space. The height is the gap, the title and one line for the full name. */
   .about {
     grid-area: 4 / 1;
+    min-height: calc(var(--gap) + 24px + 3.6em);
+    padding-inline: 0;
+    text-align: center;
+  }
+
+  .about ul {
+    display: none;
+  }
+
+  .start .notice {
+    padding: 0;
+    text-align: center;
   }
 
   .start .art {
@@ -729,8 +744,12 @@ form button.attach:hover {
     inset-inline: 25%;
   }
 
+  /* Never cut the greeting off: if it doesn't fit, the whole start screen scrolls (see .stage.start above). */
   .start .messages {
     grid-area: 2 / 1;
+    min-height: max-content;
+    max-height: none;
+    overflow: visible;
   }
 
   .start .column {
@@ -741,7 +760,8 @@ form button.attach:hover {
     grid-area: 3 / 1;
   }
 
-  .greeting {
+  .greeting,
+  .tagline {
     text-align: center;
   }
 }
@@ -766,15 +786,23 @@ form button.attach:hover {
   }
 }
 
-/* Phones: smaller buttons, and only the switch is left of Temporary (screen readers still say its name). */
+/* Phones: smaller buttons, and Temporary's word becomes an icon (screen readers still say its name). */
 @container (max-width: 520px) {
   header {
     height: 60px;
   }
 
-  /* As tall as the longest one, so the message box doesn't move when you switch. */
+  .greeting {
+    font-size: 2.25rem;
+  }
+
+  .tagline {
+    font-size: 1rem;
+  }
+
+  /* Room for A.L.I.C.E.'s full name, which takes two lines here, so the message box doesn't move when you switch. */
   .about {
-    min-height: 296px;
+    min-height: calc(var(--gap) + 24px + 5.2em);
     font-size: 1rem;
   }
 
@@ -793,11 +821,24 @@ form button.attach:hover {
   }
 
   .toggle {
+    gap: 6px;
     padding: 0;
     border: 0;
   }
 
+  .toggle app-icon {
+    display: block;
+    color: var(--text-faded);
+  }
+
   .bubble {
     max-width: 90%;
+  }
+}
+
+/* The smallest phones: a little less space in each button, so the switch doesn't touch the edge. */
+@container (max-width: 350px) {
+  .agent-picker button {
+    padding-inline: 6px;
   }
 }

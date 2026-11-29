@@ -1,5 +1,6 @@
 """Stage 2 data: her voice. Collects
-  1. the replies you marked in ALICE (👍 "Sounds like her" / ✏️ Rewrite), downloaded from the running server, and
+  1. the replies you marked in ALICE (👍 "Sounds like her" / ✏️ Rewrite), downloaded from the running server, plus
+     the ones saved by save_marks.py, whose chats may be deleted by now (each mark is used once), and
   2. the rewrite files in data/voice/*.md (e.g. rewrites-001.md),
 as training conversations, and says whether there are enough to train her voice.
 
@@ -19,6 +20,8 @@ import re
 import ssl
 import urllib.request
 from pathlib import Path
+
+from save_marks import combine, load_saved
 
 HERE = Path(__file__).parent
 OUT = HERE / "data" / "out" / "stage2.jsonl"
@@ -101,7 +104,8 @@ def frame(example: dict, prompt: dict) -> dict:
 
 def main():
     prompt = json.loads(download(PROMPT_URL))
-    marked = from_alice()
+    live, saved = from_alice(), load_saved()
+    marked = combine(saved, live)
     files = [e for path in FILES for e in from_file(path)]
     examples = marked + files
     tools = tool_examples()
@@ -115,7 +119,8 @@ def main():
 
     print(f"Saved {len(examples)} voice + {len(tools)} tool conversations to {OUT}")
     print(f"  framed with core + self: {len(prompt['system']):,} characters, {len(prompt['examples'])} practice exchanges")
-    print(f"  from ALICE (your marks): {len(marked)}  (approved {tally(marked)[0]}, rewritten {tally(marked)[1]})")
+    print(f"  your marks: {len(marked)}  (approved {tally(marked)[0]}, rewritten {tally(marked)[1]}): "
+          f"{len(live)} in ALICE now, {len(marked) - len(live)} only in the saved file")
     for path in FILES:
         items = [e for e in files if e["source"].startswith(f"file:{path.name}#")]
         print(f"  from {path.name}: {len(items)}  (approved {tally(items)[0]}, rewritten {tally(items)[1]})")
