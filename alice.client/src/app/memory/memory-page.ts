@@ -17,6 +17,7 @@ export class MemoryPage {
   private readonly api = inject(MemoryService);
 
   readonly memories = signal<MemoryInfo[]>([]);
+  readonly loaded = signal(false); // true once the server has sent her memories (even if there are none)
   readonly usage = signal<UsageTotals | null>(null);
   readonly message = signal(''); // feedback like "Saved." or why the server refused
 
@@ -25,7 +26,13 @@ export class MemoryPage {
   }
 
   load() {
-    this.api.getMemories().subscribe({ next: (list) => this.memories.set(list), error: (err) => console.log(err) });
+    this.api.getMemories().subscribe({
+      next: (list) => {
+        this.memories.set(list);
+        this.loaded.set(true);
+      },
+      error: () => this.message.set("Could not load A.L.I.C.E.'s memories."),
+    });
     this.api.getUsage().subscribe({ next: (u) => this.usage.set(u), error: (err) => console.log(err) });
   }
 

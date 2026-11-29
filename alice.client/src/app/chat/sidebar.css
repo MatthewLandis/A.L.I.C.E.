@@ -14,6 +14,27 @@ aside {
   background: var(--bg-deep);
 }
 
+/* Phones: the list opens OVER the page, with a dark backdrop behind it. */
+.backdrop {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  :host {
+    position: fixed;
+    inset: 0 auto 0 0; /* top, right, bottom, left: pinned to the left edge */
+    z-index: 20;
+  }
+
+  .backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: -1; /* behind the list, but still above the page */
+    background: rgb(0 0 0 / 0.6);
+  }
+}
+
 /* The small line icons here, drawn in the color of the text next to them. */
 svg {
   flex: none;
@@ -41,24 +62,27 @@ button:disabled {
 
 /* ---- Her name: as tall as the top bar, so the two line up ---- */
 .brand {
+  position: relative; /* for « */
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: center;
   height: 84px;
-  padding: 0 12px 0 32px; /* in line with the chat names below */
 }
 
 .name {
-  flex: 1;
   color: var(--title);
   font-size: 1.2rem;
   letter-spacing: 0.16em;
+  text-indent: 0.16em; /* letter-spacing also adds a gap after the last "."; this evens it out */
   white-space: nowrap;
 }
 
-/* « is quiet until you point at the list (always visible on touch screens, see below). */
+/* « is quiet until you point at the list (always visible on touch screens, see below).
+   Pinned to the right, so it doesn't push her name off center. */
 .close {
-  flex: none;
+  position: absolute;
+  right: 12px;
   width: 32px;
   height: 32px;
   border-radius: 8px;
@@ -136,6 +160,7 @@ ul {
 }
 
 li {
+  position: relative; /* so Rename and Delete can lie on top of it */
   display: flex;
   align-items: center;
   border-radius: 8px;
@@ -149,11 +174,19 @@ li.current {
 .chat {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
   padding: 8px 12px;
   text-align: left;
   font-size: 0.925rem;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0; /* lets long names shorten instead of pushing the icon out */
 }
 
 .title {
@@ -162,12 +195,15 @@ li.current {
   white-space: nowrap;
 }
 
-/* "D.E.W.E.Y." / "Claude" before the name of their chats. */
-.agent-tag {
-  margin-right: 0.3em;
+/* Whose chat it is. */
+.agent {
+  display: flex;
   color: var(--text-faded);
-  font-size: 0.75em;
-  font-weight: bold;
+}
+
+.agent app-agent-icon {
+  width: 20px;
+  height: 20px;
 }
 
 /* While searching: the matching text, up to 2 lines (so the word you searched for is visible). */
@@ -182,18 +218,25 @@ li.current {
   line-height: 1.4;
 }
 
-/* ✎ and 🗑 show when you point at a chat (always on touch screens). Until then they take no room,
-   so the name gets the whole line. (Not display: none: the Tab key can still reach them.) */
+/* Rename and Delete show when you point at a chat. They lie on top of the agent's icon and the end of the name,
+   so nothing moves. (opacity, not display: none: the Tab key can still reach them.) */
 .actions {
+  position: absolute;
+  inset: 0 0 0 auto;
   display: flex;
-  width: 0;
-  overflow: hidden;
+  align-items: center;
+  padding: 0 6px 0 24px;
+  border-radius: 0 8px 8px 0;
+  /* The same color as the row, so it hides what's under it. The first 20px fade, so long names aren't cut off sharply. */
+  background: linear-gradient(90deg, transparent, var(--surface-strong) 20px);
+  opacity: 0;
+  pointer-events: none; /* can't be clicked while you can't see them */
 }
 
 li:hover .actions,
-li.current .actions,
 .actions:focus-within {
-  width: auto;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 @media (hover: none) {
@@ -201,8 +244,13 @@ li.current .actions,
     opacity: 1;
   }
 
+  /* Touch screens can't point, so they're always there, next to the icon. */
   .actions {
-    width: auto;
+    position: static;
+    padding: 0;
+    background: none;
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 
@@ -210,10 +258,12 @@ li.current .actions,
   width: 28px;
   height: 28px;
   border-radius: 6px;
+  color: var(--text-faded);
   font-size: 0.8rem;
 }
 
 .actions button:hover {
+  color: var(--text);
   background: var(--border);
 }
 
@@ -284,6 +334,7 @@ li.current .actions,
   text-decoration: none;
 }
 
-.pages a:hover {
+.pages a:hover,
+.pages a.current {
   background: var(--surface-strong);
 }

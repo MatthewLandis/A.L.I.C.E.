@@ -1062,9 +1062,13 @@ describe('greetingFor', () => {
   });
 
   it('D.E.W.E.Y. and Claude have their own line, whatever the time', () => {
-    expect(greetingFor('dewey', 9)).toEqual(['Salutations!', 'What shall we', 'put in order?']);
-    expect(greetingFor('dewey', 21)).toEqual(greetingFor('dewey', 9));
-    expect(greetingFor('claude', 9)).toEqual(['What are we', 'building today?']);
+    // (Not the exact words, so you can change them in chat.ts without breaking this test.)
+    for (const agent of ['dewey', 'claude'] as const) {
+      expect(greetingFor(agent, 9).join(' ')).not.toBe('');
+      expect(greetingFor(agent, 21)).toEqual(greetingFor(agent, 9));
+      expect(greetingFor(agent, 9)).not.toEqual(greetingFor('alice', 9));
+    }
+    expect(greetingFor('dewey', 9)).not.toEqual(greetingFor('claude', 9));
   });
 });
 
@@ -1083,7 +1087,9 @@ describe('Who each agent is (start screen)', () => {
     ] as const) {
       fixture.componentInstance.setAgent(agent);
       fixture.detectChanges();
+      expect(el.querySelector('.tagline')?.textContent).toBe(ABOUT[agent].tagline);
       expect(el.querySelector('.about h2')?.textContent).toBe(title);
+      expect(el.querySelector('.about p')?.textContent).toBe(ABOUT[agent].acronym); // Claude has none
       expect([...el.querySelectorAll('.about li')].map((li) => li.textContent)).toEqual(ABOUT[agent].lines);
     }
 
@@ -1091,5 +1097,6 @@ describe('Who each agent is (start screen)', () => {
     fixture.componentInstance.send();
     fixture.detectChanges();
     expect(el.querySelector('.about')).toBeNull();
+    expect(el.querySelector('.tagline')).toBeNull();
   });
 });

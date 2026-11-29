@@ -1,14 +1,17 @@
 import { Component, ElementRef, computed, inject, input, output, signal } from '@angular/core';
-import { RouterLink } from '@angular/router'; // the Memory and Journal links
+import { RouterLink, RouterLinkActive } from '@angular/router'; // the Memory and Journal links, and which one is open
+import { AgentIcon } from './agent-icon';
+import { Icon } from './icon';
 import { ConversationInfo } from '../interfaces/interfaces';
 
 // The list of past chats on the left: her name, New chat, search, each chat with Rename and Delete,
 // and the Memory and Journal links at the bottom.
-// It only shows things and reports what you did (the outputs below); the chat page talks to the server.
+// It only shows things and reports what you did (the outputs below); the page it's on talks to the server:
+// the chat page (chat.ts), or the frame around Memory and Journal (page-frame.ts).
 //   <app-sidebar [chats]="conversations()" [currentId]="conversationId()" (open)="openChat($event)" … />
 @Component({
   selector: 'app-sidebar',
-  imports: [RouterLink],
+  imports: [RouterLink, RouterLinkActive, AgentIcon, Icon],
   templateUrl: './sidebar.html',
   styleUrl: './sidebar.css',
 })
@@ -26,6 +29,9 @@ export class Sidebar {
   readonly closeList = output<void>();                            // « (hide the list)
 
   private readonly host = inject(ElementRef<HTMLElement>).nativeElement as HTMLElement;
+
+  // What screen readers say for each chat's icon. (A chat with no agent is A.L.I.C.E.'s.)
+  readonly names = { alice: 'A.L.I.C.E.', dewey: 'D.E.W.E.Y.', claude: 'Claude' };
 
   readonly query = signal('');
   readonly renaming = signal<number | null>(null);   // which chat shows the rename box
@@ -89,6 +95,11 @@ export class Sidebar {
     this.confirmingDelete.set(null);
     this.remove.emit(chat.id);
   }
+}
+
+// Wide enough to show the chat list next to the page (tablets and computers). Must match the 767px in sidebar.css.
+export function isWideScreen(): boolean {
+  return (globalThis.innerWidth ?? 1024) >= 768;
 }
 
 // "Today", "Yesterday", "Previous 7 days" or "Older", by calendar day on this computer.

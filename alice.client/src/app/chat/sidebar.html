@@ -1,3 +1,5 @@
+<!-- Phones: a dark backdrop behind the list; tapping it closes the list. -->
+<div class="backdrop" (click)="closeList.emit()"></div>
 <aside>
   <!-- Her name. « hides the list (the ☰ in the top bar brings it back). -->
   <div class="brand">
@@ -39,14 +41,20 @@
         <button type="button" class="chat" (click)="open.emit(chat.id)" [disabled]="busy()"
                 [title]="busy() ? 'Wait for A.L.I.C.E. to finish (or press Stop)' : chat.title"
                 [attr.aria-current]="chat.id === currentId() ? 'page' : null">
-          <span class="title">@if (chat.agent === 'dewey') {<span class="agent-tag">D.E.W.E.Y.</span> } @else if (chat.agent === 'claude') {<span class="agent-tag">Claude</span> }{{ chat.title }}</span>
-          @if (chat.snippet) {
-          <span class="snippet">{{ chat.snippet }}</span>
-          }
+          <span class="text">
+            <span class="title">{{ chat.title }}</span>
+            @if (chat.snippet) {
+            <span class="snippet">{{ chat.snippet }}</span>
+            }
+          </span>
+          <!-- Who the chat is with: their icon at the end, so all the names line up. -->
+          <span class="agent" role="img" [attr.aria-label]="names[chat.agent ?? 'alice']">
+            <app-agent-icon [agent]="chat.agent ?? 'alice'" />
+          </span>
         </button>
         <span class="actions">
-          <button type="button" (click)="startRename(chat)" [attr.aria-label]="'Rename ' + chat.title" title="Rename">✎</button>
-          <button type="button" (click)="askDelete(chat)" [attr.aria-label]="'Delete ' + chat.title" title="Delete">🗑</button>
+          <button type="button" (click)="startRename(chat)" [attr.aria-label]="'Rename ' + chat.title" title="Rename"><app-icon name="pencil" /></button>
+          <button type="button" (click)="askDelete(chat)" [attr.aria-label]="'Delete ' + chat.title" title="Delete"><app-icon name="trash" /></button>
         </span>
         }
       </li>
@@ -59,11 +67,11 @@
 
   <!-- The other pages. -->
   <div class="pages">
-    <a routerLink="/memory">
+    <a routerLink="/memory" routerLinkActive="current" ariaCurrentWhenActive="page">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 22 8 12 13 2 8ZM2 12 12 17 22 12M2 16 12 21 22 16" /></svg>
       Memory
     </a>
-    <a routerLink="/journal">
+    <a routerLink="/journal" routerLinkActive="current" ariaCurrentWhenActive="page">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C9 4 5 4 2 5V19C5 18 9 18 12 20 15 18 19 18 22 19V5C19 4 15 4 12 6ZM12 6V20" /></svg>
       Journal
     </a>

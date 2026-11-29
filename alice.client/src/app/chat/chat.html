@@ -4,8 +4,6 @@
 <app-sidebar [chats]="conversations()" [currentId]="conversationId()" [busy]="sending()"
              (open)="openFromSidebar($event)" (newChat)="newChatFromSidebar()" (searchFor)="onSearch($event)"
              (rename)="renameChat($event)" (remove)="deleteChat($event)" (closeList)="sidebarOpen.set(false)" />
-<!-- Phones: a dark backdrop behind the list; tapping it closes the list. -->
-<div class="backdrop" (click)="sidebarOpen.set(false)"></div>
 }
 <section>
   <!-- Top bar: who you're talking to on the left, Temporary on the right. The same controls for every agent,
@@ -34,6 +32,7 @@
     <!-- Temporary chat: nothing is saved. Works with all three; switching who you talk to keeps it on. -->
     <label class="toggle" title="Temporary chat: nothing is saved">
       <span>Temporary</span>
+      <app-icon name="temporary" /><!-- phones: instead of the word (see chat.css) -->
       <input type="checkbox" aria-label="Temporary chat" [checked]="temporary()"
              (change)="setTemporary($any($event.target).checked)" />
     </label>
@@ -56,6 +55,7 @@
         <span>{{ line }}</span>
         }
       </h1>
+      <p class="tagline">{{ about().tagline }}</p>
       }
       @for (msg of messages(); track $index) {
       @if (msg.role !== 'user') {
@@ -185,7 +185,7 @@
           @if (f.command && f.state === 'open') {
           <!-- Disk cards: D.E.W.E.Y. never deletes files. You run these yourself (PowerShell), then click Done. -->
           <pre class="finding-command">{{ f.command }}</pre>
-          <button type="button" (click)="copyCommand(f)">{{ copiedCommand() === f.id ? 'Copied ✓' : '⧉ Copy commands' }}</button>
+          <button type="button" (click)="copyCommand(f)"><app-icon name="copy" /> {{ copiedCommand() === f.id ? 'Copied ✓' : 'Copy commands' }}</button>
           }
           @if (f.state === 'open') {
           @let busy = f.working || sending();
@@ -265,7 +265,7 @@
           @switch (msg.undo.state) {
           @case ('available') {
           <button type="button" (click)="askUndo($index)">
-            ↩ Undo Claude's changes ({{ msg.undo.files.length }} file{{ msg.undo.files.length === 1 ? '' : 's' }})
+            <app-icon name="undo" /> Undo Claude's changes ({{ msg.undo.files.length }} file{{ msg.undo.files.length === 1 ? '' : 's' }})
           </button>
           }
           @case ('confirm') {
@@ -310,9 +310,9 @@
         <div class="message-actions">
           <!-- Copy and Regenerate once she has finished (Regenerate only on her newest reply). -->
           @if (msg.text && !(sending() && $last)) {
-          <button type="button" (click)="copyReply($index)" title="Copy this reply">{{ copied() === $index ? 'Copied ✓' : '⧉ Copy' }}</button>
+          <button type="button" (click)="copyReply($index)" title="Copy this reply"><app-icon name="copy" /> {{ copied() === $index ? 'Copied ✓' : 'Copy' }}</button>
           @if ($last && canAnswerAgain($index - 1)) {
-          <button type="button" (click)="regenerate($index)" title="Answer again">↻ Regenerate</button>
+          <button type="button" (click)="regenerate($index)" title="Answer again"><app-icon name="redo" /> Regenerate</button>
           }
           }
           <!-- Her voice (stage 2 training): 👍 only on her own model's replies; ✏️ on any saved reply without tools. -->
@@ -320,12 +320,12 @@
           @if (msg.ownModel) {
           <button type="button" [class.marked]="msg.voice?.kind === 'approved'" [attr.aria-pressed]="msg.voice?.kind === 'approved'"
                   (click)="toggleApprove($index)" title="Sounds like her: she learns from this reply in her voice training">
-            👍 {{ msg.voice?.kind === 'approved' ? 'Sounds like her ✓' : 'Sounds like her' }}
+            <app-icon name="like" /> {{ msg.voice?.kind === 'approved' ? 'Sounds like her ✓' : 'Sounds like her' }}
           </button>
           }
           <button type="button" [class.marked]="msg.voice?.kind === 'rewritten'" (click)="startRewrite($index)"
                   title="Write how she should have said it: she learns from your version">
-            ✏️ {{ msg.voice?.kind === 'rewritten' ? 'Rewritten ✓' : 'Rewrite' }}
+            <app-icon name="pencil" /> {{ msg.voice?.kind === 'rewritten' ? 'Rewritten ✓' : 'Rewrite' }}
           </button>
           }
           <small class="time">{{ msg.time | date: 'shortTime' }}</small>
@@ -340,7 +340,7 @@
           @if (file.contentType.startsWith('image/')) {
           <button type="button" class="image-button" (click)="viewImage(file.url, file.name)" title="View full size"><img class="thumb" [src]="file.url" [alt]="file.name" /></button>
           } @else {
-          <a class="file-chip" [href]="file.url" [attr.download]="file.name">📄 {{ file.name }}</a>
+          <a class="file-chip" [href]="file.url" [attr.download]="file.name"><app-icon name="file" /> {{ file.name }}</a>
           }
           }
         </div>
@@ -370,7 +370,7 @@
         }
         <div class="message-actions">
           @if (canAnswerAgain($index)) {
-          <button type="button" (click)="startEdit($index)" title="Edit and send again">✎ Edit</button>
+          <button type="button" (click)="startEdit($index)" title="Edit and send again"><app-icon name="pencil" /> Edit</button>
           }
           <small class="time">{{ msg.time | date: 'shortTime' }}</small>
         </div>
@@ -391,7 +391,7 @@
       @if (file.contentType.startsWith('image/')) {
       <img class="thumb" [src]="file.dataUrl" [alt]="file.name" />
       } @else {
-      <span class="file-chip">📄 {{ file.name }}</span>
+      <span class="file-chip"><app-icon name="file" /> {{ file.name }}</span>
       }
       <button type="button" class="remove" (click)="removeAttachment($index)" [attr.aria-label]="'Remove ' + file.name">×</button>
     </div>
@@ -435,6 +435,9 @@
   @if (messages().length === 0) {
   <div class="about">
     <h2>{{ agentName(agent()) }} - {{ about().title }}</h2>
+    @if (about().acronym; as acronym) {
+    <p>{{ acronym }}</p>
+    }
     <ul>
       @for (line of about().lines; track line) {
       <li>{{ line }}</li>

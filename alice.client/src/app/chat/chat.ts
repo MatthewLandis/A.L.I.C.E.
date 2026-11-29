@@ -6,22 +6,21 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ChatService } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons, copyText } from './copy-buttons';
-import { Sidebar } from './sidebar';
+import { Sidebar, isWideScreen } from './sidebar';
+import { readSavedChat, saveChat } from './saved-chat';
 import { AgentIcon } from './agent-icon';
+import { Icon } from './icon';
 import { ImageViewer, ViewedImage } from './image-viewer';
 import { applyAgentEvent, groupWork, isAgentEvent, toolSummary, undoDescription, withApprovalState } from './agent-work';
 import { ACCEPTED_FILES, readFile, rejectReason } from './attachments';
 import { Agent, Approval, ChatMessage, ChatRequest, Finding, ConversationInfo, PendingAttachment, StreamEvent, UndoState, VoiceMark } from '../interfaces/interfaces';
-
-// The browser remembers which chat you were in under this name, so a reload can reopen it.
-const SAVED_CHAT_KEY = 'alice.conversationId';
 
 // Who A.L.I.C.E. greets on the start screen.
 const USER_NAME = 'Matthew';
 
 @Component({
   selector: 'app-chat',
-  imports: [DatePipe, FormsModule, MarkdownPipe, CopyButtons, Sidebar, AgentIcon, ImageViewer], // step 2: hands them to the HTML
+  imports: [DatePipe, FormsModule, MarkdownPipe, CopyButtons, Sidebar, AgentIcon, Icon, ImageViewer], // step 2: hands them to the HTML
   templateUrl: './chat.html',
   styleUrls: ['./chat.css', './cards.css'],
   // Coming back to the page: check the time again, so it doesn't still say "Good morning" in the evening.
@@ -672,16 +671,20 @@ export function stoppedMessage(msg: ChatMessage): ChatMessage {
 // The start screen's greeting, one piece per line. A.L.I.C.E. goes by the time of day (hour: 0 to 23);
 // D.E.W.E.Y. and Claude each have their own line. Change the words here.
 export function greetingFor(agent: Agent, hour: number): string[] {
-  if (agent === 'dewey') return ['Salutations!', 'What shall we', 'put in order?'];
+  if (agent === 'dewey') return ['What shall we', 'put in order?'];
   if (agent === 'claude') return ['What are we', 'building today?'];
   const time = hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 18 ? 'afternoon' : 'evening';
   return [`Good ${time},`, `${USER_NAME}.`];
 }
 
-// Who each agent is: the title and bullets under the message box on the start screen. Change the words here.
-export const ABOUT: Record<Agent, { title: string; lines: string[] }> = {
+// Who each agent is, on the start screen. Change the words here.
+// - tagline: a line in their own voice, under the greeting.
+// - Under the message box: the title, what the letters stand for (Claude's name isn't an acronym), the bullets.
+export const ABOUT: Record<Agent, { tagline: string; title: string; acronym?: string; lines: string[] }> = {
   alice: {
+    tagline: 'I trust you’ve brought me something interesting.',
     title: 'The Executive',
+    acronym: 'Autonomous Layered Intelligence Coordination Engine',
     lines: [
       'Primary intelligence and decision-maker.',
       'Handles reasoning, conversation, and delegation.',
@@ -690,6 +693,7 @@ export const ABOUT: Record<Agent, { title: string; lines: string[] }> = {
     ],
   },
   claude: {
+    tagline: 'Show me the problem, and we’ll work through it step by step.',
     title: 'The Architect',
     lines: [
       'Programming and technical specialist.',
@@ -699,7 +703,9 @@ export const ABOUT: Record<Agent, { title: string; lines: string[] }> = {
     ],
   },
   dewey: {
+    tagline: 'Point me to the clutter, dear friend, and stand back!',
     title: 'The Custodian',
+    acronym: 'Data Entropy Warden & Efficiency Yield',
     lines: [
       'Organizes memories, data, files, and tasks.',
       'Identifies redundancy, inconsistencies, and clutter.',
@@ -722,28 +728,3 @@ export function formatElapsed(ms: number): string {
   return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
-// localStorage = a small key/value store in the browser that survives reloads.
-// try/catch because some browsers (private mode, blocked storage) throw when it's used.
-function readSavedChat(): number | null {
-  try {
-    const value = localStorage.getItem(SAVED_CHAT_KEY);
-    return value ? Number(value) : null;
-  } catch {
-    return null;
-  }
-}
-
-
-function saveChat(id: number | null) {
-  try {
-    if (id === null) localStorage.removeItem(SAVED_CHAT_KEY);
-    else localStorage.setItem(SAVED_CHAT_KEY, String(id));
-  } catch {
-    // storage not available: the app still works, it just won't reopen the chat after a reload
-  }
-}
-
-// Wide enough to show the chat list next to the chat (tablets and computers).
-function isWideScreen(): boolean {
-  return (globalThis.innerWidth ?? 1024) >= 768;
-}
