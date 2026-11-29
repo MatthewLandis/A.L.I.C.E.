@@ -34,6 +34,8 @@ public static class ToolTrace
             MemoryTools.UpdateName => new(name, "Updated fact", Int("id") is int u ? $"fact [{u}]" : null),
             MemoryTools.ForgetName => new(name, "Forgot fact", Int("id") is int f ? $"fact [{f}]" : null),
             HistoryTools.SearchName => new(name, "Searched past chats", null),
+            PaidTools.SearchName => WebSearch(),
+            PaidTools.ImageName => Image(),
             HistoryTools.EraseName => new(name, "Erased from past chats", null),
             SelfFileTools.Name when Str("action") == "list" => new("list_folder", "Listed folder", Path(Str("path"))),
             SelfFileTools.Name => new("read_file", "Read file", Path(Str("path"))),

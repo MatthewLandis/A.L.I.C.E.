@@ -48,6 +48,7 @@ public class ChatPipeline(
     AliceDbContext db, OpenAIService ai, MemoryService memory, HistoryService history,
     ConversationLocks locks, IEmbedder embedder, ClaudeAgentClient claude, ApprovalBroker approvals,
     IClaudeCritic critic, Callosum callosum, SelfFiles selfFiles, OllamaChat ownModel, DeweyChat dewey, DeweyInspector inspector, AgentSettings agentSettings,
+    IOpenAITools openAITools, IPaidToolUsage paidToolUsage, PaidToolChooser toolChooser,
     IWebHostEnvironment env, ILogger<ChatPipeline> logger)
 {
     // Temporary chats only send this many earlier messages from the browser.
@@ -55,7 +56,8 @@ public class ChatPipeline(
 
     // Her instructions: core.md + self.md plus her tool rules (see Brain/Identity/Callosum.cs).
     // They don't change between requests (no facts or summary in them), so OpenAI can cache them.
-    private string Instructions => callosum.Text;
+    // Her own model only hears about the tools it really has.
+    private string Instructions => ownModel.Enabled ? callosum.OwnModelText : callosum.Text;
 
     private const string TemporaryNote = """
         This is a TEMPORARY chat: nothing in it will be saved, and you cannot save, update, or forget facts here.
@@ -66,6 +68,8 @@ public class ChatPipeline(
     private Image? newImage;
     private int webSearches;
     private int? contextTokens;
+    private List<HistoryItem> chatSoFar = [];   // your messages and hers, for choosing a paid tool (PaidToolChooser.cs)
+    private PaidToolSession? paidTools;   // web search and images for her own model (null when OpenAI writes her reply)
     private int ownInputTokens, ownOutputTokens;   // her own model's tokens (free, but shown like OpenAI's)
     private List<int> visibleIds = [];
 
@@ -195,8 +199,8 @@ public class ChatPipeline(
                 .ToListAsync();   // (no file bytes loaded)
 
             string referenceData = ReferenceData.Build(MemoryTools.Describe(memories), conversation.Summary, await LatestJournal());
-            consultContext = ConsultContext(referenceData,
-                recent.Where(m => m.Role is "user" or "alice").Select(m => new HistoryItem(m.Role, m.Text)));
+            chatSoFar = recent.Where(m => m.Role is "user" or "alice").Select(m => new HistoryItem(m.Role, m.Text)).ToList();
+            consultContext = ConsultContext(referenceData, chatSoFar);
             List<ResponseItem> input =
             [
                 ResponseItem.CreateUserMessageItem(referenceData),
@@ -205,9 +209,9 @@ public class ChatPipeline(
             foreach (var m in recent)
             {
                 if (m.Role == "alice" && repliesWithImages.Contains(m.Id))
-                    input.Add(ResponseItem.CreateAssistantMessageItem(m.Text + "\n[You created an image with this reply.]"));
+                    input.Add(ResponseItem.CreateAssistantMessageItem(WebSources.Remove(m.Text) + "\n[You created an image with this reply.]"));
                 else if (m.Role == "alice" || m.Role == "memory")
-                    input.Add(ResponseItem.CreateAssistantMessageItem(m.Text));   // her replies and her own memory notes
+                    input.Add(ResponseItem.CreateAssistantMessageItem(WebSources.Remove(m.Text)));   // her replies and her own memory notes
                 else
                     input.Add(UserItem(m.Text,
                         files.Where(f => f.MessageId == m.Id).ToList(),
@@ -223,7 +227,8 @@ public class ChatPipeline(
                 await memory.RunCleanupIfNeeded();   // (skipped after Stop: no more AI calls)
 
             // 7. Save memory notes, then her reply with its image, token usage and cost.
-            decimal? cost = ai.EstimateCost(webSearches, newImage is null ? 0 : 1);
+            // (What her own model's web searches and images cost is in PaidToolUses instead.)
+            decimal? cost = ai.EstimateCost(webSearches, newImage is null || ownModel.Enabled ? 0 : 1);
             if (claudeCost > 0)
                 cost = (cost ?? 0) + claudeCost;   // Claude's cost is always known; OpenAI's needs prices set
             foreach (string note in memory.Notes)
@@ -420,8 +425,8 @@ public class ChatPipeline(
     {
         var memories = await db.Memories.OrderBy(m => m.Id).ToListAsync();
         string referenceData = ReferenceData.Build(MemoryTools.Describe(memories), null, await LatestJournal());
-        consultContext = ConsultContext(referenceData,
-            (request.History ?? []).TakeLast(MaxTemporaryHistory).Append(new HistoryItem("user", request.Message)));
+        chatSoFar = (request.History ?? []).TakeLast(MaxTemporaryHistory).Append(new HistoryItem("user", request.Message)).ToList();
+        consultContext = ConsultContext(referenceData, chatSoFar);
         List<ResponseItem> input =
         [
             ResponseItem.CreateUserMessageItem(referenceData),
@@ -430,14 +435,14 @@ public class ChatPipeline(
         foreach (var item in (request.History ?? []).TakeLast(MaxTemporaryHistory))
         {
             if (item.Role == "alice")
-                input.Add(ResponseItem.CreateAssistantMessageItem(item.Text));
+                input.Add(ResponseItem.CreateAssistantMessageItem(WebSources.Remove(item.Text)));
             else
                 input.Add(ResponseItem.CreateUserMessageItem(item.Text));
         }
         input.Add(UserItem(request.Message, uploads, [], canUseClaude: false));   // attachments: this message only, never saved
 
         string reply = await AskAliceOrStopped(Instructions + "\n\n" + TemporaryNote, input, memoryTools: false, onDelta);
-        decimal? cost = ai.EstimateCost(webSearches, newImage is null ? 0 : 1);
+        decimal? cost = ai.EstimateCost(webSearches, newImage is null || ownModel.Enabled ? 0 : 1);
         ai.LogUsage(claudeCost > 0 ? (cost ?? 0) + claudeCost : cost);
 
         // The image isn't stored, so it's sent back inside the URL itself (a "data:" URL).
@@ -561,7 +566,9 @@ public class ChatPipeline(
     }
 
     // Her own model (Ollama, see OllamaChat.cs): the same conversation and the same server-run tools, minus what
-    // only OpenAI can do (web search, images) and what she wasn't trained on yet (Claude's tools).
+    // she wasn't trained on yet (Claude's tools).
+    // Web search and images: she doesn't call those herself. PaidToolChooser picks one (or none) first, our server
+    // asks OpenAI (PaidToolSession.cs), and she answers with the result in front of her.
     // Her identity is the short prompt she was trained with, unless Ollama:SendIdentity is on.
     private async Task<string> AskOwnModel(string instructions, List<ResponseItem> input, bool memoryTools,
         Func<string, Task>? onDelta)
@@ -571,10 +578,25 @@ public class ChatPipeline(
         var messages = new List<System.Text.Json.Nodes.JsonObject> { OllamaChat.Message("system", system) };
         messages.AddRange(OllamaChat.FromResponseItems(input));
 
+        paidTools = new PaidToolSession(openAITools, paidToolUsage, logger);
         var tools = new List<FunctionTool> { HistoryTools.SearchDefinition, SelfFileTools.Definition };
         if (memoryTools)
             tools.AddRange([MemoryTools.Definition, MemoryTools.UpdateDefinition, MemoryTools.ForgetDefinition, HistoryTools.EraseDefinition]);
         var toolList = tools.Select(OllamaChat.Tool).ToList();
+        // She can get stuck repeating herself and never stop (once, a joke became "Arrrrr…"),
+        // so each answer has a limit: about 1,500 words.
+        var options = new System.Text.Json.Nodes.JsonObject { ["num_predict"] = 2048 };
+
+        if (await toolChooser.Choose(chatSoFar, cancel) is { } choice)
+        {
+            var (result, worked) = await paidTools.Run(choice.Tool, choice.Arguments, cancel);
+            if (paidTools.Image is { } made)
+                newImage = new Image { Data = made, ContentType = ImageTools.ContentType };
+            messages.Add(ToolCallMessage("", [new OllamaToolCall(choice.Tool, choice.Arguments)]));
+            AddToolResult(messages, choice.Tool, result);
+            if (worked)
+                await Trace(ToolTrace.Describe(choice.Tool, choice.Arguments));
+        }
 
         for (int round = 0; round < 6; round++)
         {
@@ -582,7 +604,7 @@ public class ChatPipeline(
             {
                 streamedText.Append(text);   // kept in case you press Stop
                 return onDelta(text);
-            }, cancel);
+            }, cancel, options: options);
             contextTokens ??= reply.InputTokens;
             ownInputTokens += reply.InputTokens;
             ownOutputTokens += reply.OutputTokens;
@@ -591,40 +613,58 @@ public class ChatPipeline(
             {
                 if (reply.Text.Length > 0)
                     return reply.Text;
-                const string empty = "Sorry, I didn't come up with a reply. Could you try again?";
+                string empty = newImage is not null ? "Here's your image." : "Sorry, I didn't come up with a reply. Could you try again?";
                 if (onDelta is not null) await onDelta(empty);
                 return empty;
             }
 
             // She called tools: hand her the call back, run each one (only allowed ones run, see RunTool),
             // and give her the results to answer from.
-            var assistant = OllamaChat.Message("assistant", reply.Text);
-            assistant["tool_calls"] = new System.Text.Json.Nodes.JsonArray(reply.ToolCalls.Select(c =>
-                (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
-                {
-                    ["function"] = new System.Text.Json.Nodes.JsonObject
-                    {
-                        ["name"] = c.Name,
-                        ["arguments"] = System.Text.Json.Nodes.JsonNode.Parse(c.Arguments.ToString()),
-                    },
-                }).ToArray());
-            messages.Add(assistant);
+            messages.Add(ToolCallMessage(reply.Text, reply.ToolCalls));
             foreach (OllamaToolCall call in reply.ToolCalls)
             {
-                string result = tools.Any(t => t.FunctionName == call.Name)
-                    ? await RunToolSafely(call.Name, call.Arguments, memoryTools)
-                    : $"Unknown tool: {call.Name}";
-                logger.LogInformation("Tool {Tool} → {Result}", call.Name, result.Split('\n')[0]);
-                var output = OllamaChat.Message("tool", result);
-                output["tool_name"] = call.Name;
-                messages.Add(output);
-                await Trace(ToolTrace.Describe(call.Name, call.Arguments));
+                string result;
+                bool ran = true;   // false = nothing happened, so it isn't listed under her reply
+                if (!tools.Any(t => t.FunctionName == call.Name))
+                    (result, ran) = ($"Unknown tool: {call.Name}", false);
+                else if (paidTools.Refusal(call.Name) is string refused)
+                    (result, ran) = (refused, false);
+                else
+                    result = await RunToolSafely(call.Name, call.Arguments, memoryTools);
+                AddToolResult(messages, call.Name, result);
+                if (ran)
+                    await Trace(ToolTrace.Describe(call.Name, call.Arguments));
             }
         }
 
         string stuck = "Sorry, I got stuck thinking about that. Could you try again?";
         if (onDelta is not null) await onDelta(stuck);
         return stuck;
+    }
+
+    // Her tool calls, as a message for Ollama.
+    private static System.Text.Json.Nodes.JsonObject ToolCallMessage(string text, IEnumerable<OllamaToolCall> calls)
+    {
+        var message = OllamaChat.Message("assistant", text);
+        message["tool_calls"] = new System.Text.Json.Nodes.JsonArray(calls.Select(c =>
+            (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+            {
+                ["function"] = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["name"] = c.Name,
+                    ["arguments"] = System.Text.Json.Nodes.JsonNode.Parse(c.Arguments.ToString()),
+                },
+            }).ToArray());
+        return message;
+    }
+
+    // Logs the first line of a tool's result, and gives her all of it.
+    private void AddToolResult(List<System.Text.Json.Nodes.JsonObject> messages, string tool, string result)
+    {
+        logger.LogInformation("Tool {Tool} → {Result}", tool, result.Split('\n')[0]);
+        var output = OllamaChat.Message("tool", result);
+        output["tool_name"] = tool;
+        messages.Add(output);
     }
 
     // A small model can get a tool's arguments wrong (a missing field, text where a number goes).
@@ -691,7 +731,7 @@ public class ChatPipeline(
 
     // Runs one of OUR tools (the "function calling" ones in MemoryTools.cs and HistoryTools.cs).
     // Only these can run; anything else is refused, whatever the model asks for.
-    // Web search and image generation never come here: OpenAI runs those itself.
+    // Web search and image generation never come here: OpenAI runs those itself, or (her own model) PaidToolSession.
     private async Task<string> RunTool(string name, BinaryData arguments, bool normalChat)
     {
         if (normalChat && await ConfirmDestructive(name, arguments) is string refused)
@@ -921,14 +961,18 @@ public class ChatPipeline(
     {
         try
         {
-            return await AskAlice(instructions, input, memoryTools, onDelta);
+            string reply = await AskAlice(instructions, input, memoryTools, onDelta);
+            return paidTools?.AddSources(reply) ?? reply;   // links to what her web searches used
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             stopped = true;
             logger.LogInformation("Stopped by the user.");
             string partial = streamedText.ToString().TrimEnd();
-            return partial.Length == 0 ? StoppedMark : partial + "\n\n" + StoppedMark;
+            if (partial.Length == 0)
+                return StoppedMark;
+            partial += "\n\n" + StoppedMark;
+            return paidTools?.AddSources(partial) ?? partial;
         }
     }
 

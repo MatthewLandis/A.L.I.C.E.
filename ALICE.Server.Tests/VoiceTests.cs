@@ -48,7 +48,7 @@ public class VoiceTests
         var (_, api) = await Setup();
         VoicePrompt prompt = api.Prompt();
         Assert.StartsWith("You are A.L.I.C.E.", prompt.System);
-        Assert.Contains(Callosum.ToolRules, prompt.System);
+        Assert.Contains(Callosum.OwnModelToolRules, prompt.System);
         Assert.EndsWith("Four. Obviously.", prompt.System);   // self.md comes last
         Assert.Equal(ChatPipeline.VoiceExamplesNote, prompt.ExamplesNote);
         Assert.Equal([new VoicePromptExample("what's 2+2?", "Four. Obviously.")], prompt.Examples);

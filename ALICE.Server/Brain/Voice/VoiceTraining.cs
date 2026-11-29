@@ -86,7 +86,7 @@ public class VoiceTraining(AliceDbContext db)
             foreach (var m in before)
             {
                 if (m.Role == "alice")
-                    messages.Add(OllamaChat.Message("assistant", rewrites.GetValueOrDefault(m.Id, m.Text)));
+                    messages.Add(OllamaChat.Message("assistant", rewrites.GetValueOrDefault(m.Id, WebSources.Remove(m.Text))));
                 else
                     messages.Add(OllamaChat.Message("user",
                         string.Concat(m.Files.Select(f => $"[Attached: {f}]\n")) + m.Text));

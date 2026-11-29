@@ -315,6 +315,33 @@ namespace ALICE.Server.Migrations
                     b.ToTable("Messages");
                 });
 
+            modelBuilder.Entity("ALICE.Server.Data.PaidToolUse", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal?>("CostUsd")
+                        .HasPrecision(12, 6)
+                        .HasColumnType("numeric(12,6)");
+
+                    b.Property<string>("Tool")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("UsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Tool", "UsedAt");
+
+                    b.ToTable("PaidToolUses");
+                });
+
             modelBuilder.Entity("ALICE.Server.Data.Reflection", b =>
                 {
                     b.Property<int>("Id")

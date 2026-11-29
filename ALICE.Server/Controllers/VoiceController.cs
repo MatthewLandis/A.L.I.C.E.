@@ -64,7 +64,7 @@ public class VoiceController(AliceDbContext db, Callosum callosum) : ControllerB
     // as the system prompt, and self.md's practice exchanges right after the reference data (ChatPipeline).
     // prepare_stage2.py frames every training conversation with it, so she trains on exactly what she'll get.
     [HttpGet("prompt")]
-    public VoicePrompt Prompt() => new(callosum.Text, ChatPipeline.VoiceExamplesNote,
+    public VoicePrompt Prompt() => new(callosum.OwnModelText, ChatPipeline.VoiceExamplesNote,
         callosum.VoiceExamples.Select(e => new VoicePromptExample(e.User, e.Alice)).ToList());
 
     // GET /api/voice/export → every marked reply as a training conversation, one JSON per line (stage2.jsonl).

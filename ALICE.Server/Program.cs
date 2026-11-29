@@ -26,12 +26,18 @@ builder.Services.AddSingleton(sp =>
 });
 
 // ALICE's own model, run by Ollama on this computer (Services/OllamaChat.cs). When "Ollama:Enabled" is true,
-// her chat replies come from it; OpenAI still does summaries, the journal, memory clean-up and embeddings.
+// her chat replies come from it; OpenAI still does summaries, the journal, memory clean-up, embeddings,
+// web search and images.
 var ollamaSettings = new OllamaSettings();
 builder.Configuration.GetSection("Ollama").Bind(ollamaSettings);
 builder.Services.AddSingleton(ollamaSettings);
 // A long first reply includes loading her into the GPU, so allow 5 minutes.
 builder.Services.AddHttpClient<OllamaChat>(http => http.Timeout = TimeSpan.FromMinutes(5));
+
+// Web search and images for her own model: paid OpenAI tools, with monthly limits (Services/PaidToolSession.cs).
+builder.Services.AddSingleton<IOpenAITools, OpenAITools>();
+builder.Services.AddSingleton<IPaidToolUsage, PaidToolUsage>();
+builder.Services.AddScoped<PaidToolChooser>();   // decides when to use them
 
 // DEWEY, ALICE's organizer: his own chats, on his own model in Ollama (Brain/Dewey/).
 var deweySettings = new DeweySettings();

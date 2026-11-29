@@ -19,8 +19,16 @@ public class Callosum(string identityFolder)
         ConsultTools.Rules,
         SelfFileTools.Rules);
 
+    // The same for her OWN model, whose web search and images work differently, and without Claude.
+    // Telling her about tools she doesn't have invites her to pretend she used them.
+    public static readonly string OwnModelToolRules = Join(
+        ReferenceData.Rules,
+        MemoryTools.Rules,
+        PaidTools.Rules,
+        SelfFileTools.Rules);
+
     // Everything built from the two files, rebuilt together whenever either one changes.
-    private sealed record Snapshot(string Text, string Identity, string Core, IReadOnlyList<VoiceExample> VoiceExamples);
+    private sealed record Snapshot(string Text, string OwnText, string Identity, string Core, IReadOnlyList<VoiceExample> VoiceExamples);
     private readonly CachedFile core = new(Path.Combine(identityFolder, "core.md"));
     private readonly CachedFile self = new(Path.Combine(identityFolder, "self.md"));
     private Snapshot? snapshot;
@@ -30,6 +38,9 @@ public class Callosum(string identityFolder)
 
     // For chats: core, tool rules, then self last.
     public string Text => Current.Text;
+
+    // For chats with her own model.
+    public string OwnModelText => Current.OwnText;
 
     // Just who she is (core + self), without the tool rules. Used by her daily journal.
     public string Identity => Current.Identity;
@@ -52,6 +63,7 @@ public class Callosum(string identityFolder)
                 if (snapshot is null || coreChanged || selfChanged)
                     snapshot = new Snapshot(
                         Build(core.Text, self.Text),
+                        Build(core.Text, self.Text, OwnModelToolRules),
                         BuildIdentity(core.Text, self.Text),
                         Clean(core.Text),
                         VoiceExample.Parse(self.Text));
@@ -66,8 +78,9 @@ public class Callosum(string identityFolder)
 
     // Her instructions for chats: core, tool rules, then self last.
     // A missing file is just left out.
-    public static string Build(string? core, string? self) =>
-        Join(Clean(core), ToolRules, SelfSection(self));
+    // toolRules: null = ToolRules.
+    public static string Build(string? core, string? self, string? toolRules = null) =>
+        Join(Clean(core), toolRules ?? ToolRules, SelfSection(self));
 
     private static string Clean(string? text) => (text ?? "").Trim();
 
