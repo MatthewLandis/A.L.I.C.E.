@@ -26,8 +26,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- ALICE's brain (core.md, self.md): read at runtime, so it ships next to the server. -->
-    <None Update="Brain\Identity\*.md" CopyToOutputDirectory="PreserveNewest" />
+    <!-- ALICE's brain (core.md, self.md): read at runtime, so it ships next to the server.
+         DependentUpon only groups them under Callosum.cs in Solution Explorer; the files don't move. -->
+    <None Update="Brain\Identity\*.md" CopyToOutputDirectory="PreserveNewest" DependentUpon="Callosum.cs" />
   </ItemGroup>
 
   <ItemGroup>

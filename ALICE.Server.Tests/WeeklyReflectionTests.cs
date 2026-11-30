@@ -38,7 +38,7 @@ public class WeeklyReflectionTests : IDisposable
     public void Dispose() => Directory.Delete(folder, recursive: true);
 
     private WeeklyReflection Reflection(AliceDbContext db, FakeReflectionAI ai) =>
-        new(db, ai, new SelfModel(db, SelfPath, NullLogger<SelfModel>.Instance), () => "You are A.L.I.C.E. Be honest.",
+        new(db, ai, new SelfModel(db, folder, NullLogger<SelfModel>.Instance), () => "You are A.L.I.C.E. Be honest.",
             TimeZoneInfo.Utc, NullLogger<WeeklyReflection>.Instance);
 
     private static void AddEntry(AliceDbContext db, DateOnly day, string text)

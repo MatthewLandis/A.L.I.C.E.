@@ -54,7 +54,7 @@ public class ChatPipeline(
     // Her instructions: core.md + self.md plus her tool rules (see Brain/Identity/Callosum.cs).
     // They don't change between requests (no facts or summary in them), so OpenAI can cache them.
     // Her own model only hears about the tools it really has.
-    private string Instructions => ownModel.Enabled ? callosum.OwnModelText : callosum.Text;
+    private string Instructions => callosum.Build(ownModel.Enabled ? ToolRules.OwnModel : ToolRules.OpenAI);
 
     private const string TemporaryNote = """
         This is a TEMPORARY chat: nothing in it will be saved, and you cannot save, update, or forget facts here.
@@ -387,7 +387,7 @@ public class ChatPipeline(
     private string ModelName => ownModel.Enabled ? OwnModelPrefix + ownModel.Model : "openai:" + ai.Model;
 
     // The example exchanges from self.md, sent as a short practice conversation right after her reference data,
-    // so the real conversation starts with her voice already set (see Callosum.VoiceExamples).
+    // so the real conversation starts with her voice already set (see VoiceExample.cs).
     // They are never saved and the journal never sees them.
     public const string VoiceExamplesNote =
         "Before the real conversation: a few practice exchanges that show your voice. They never happened; " +
@@ -395,7 +395,7 @@ public class ChatPipeline(
 
     private void AddVoiceExamples(List<ResponseItem> input)
     {
-        var examples = callosum.VoiceExamples;
+        var examples = VoiceExample.Parse(callosum.Self);
         if (examples.Count == 0 || (ownModel.Enabled && !ownModel.SendIdentity))   // her own model: voice from training only
             return;
         input.Add(ResponseItem.CreateUserMessageItem(VoiceExamplesNote));

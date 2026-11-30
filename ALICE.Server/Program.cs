@@ -84,14 +84,14 @@ builder.Services.AddSingleton<ClaudeAgentClient>();
 builder.Services.AddSingleton<ApprovalBroker>();
 builder.Services.AddHostedService<AgentWorkerHost>();
 
-// ALICE's identity: Brain/Identity/core.md (yours, fixed) + self.md (hers, evolving), joined by her callosum
-// and re-read when they change.
+// ALICE's identity: Brain/Identity/core.md (yours, fixed) + self.md (hers, evolving),
+// joined by her callosum and re-read when they change.
 // SelfModel is how self.md gets changed, keeping every version. Also her read-only view of her own project.
-builder.Services.AddSingleton(new Callosum(
-    Path.Combine(builder.Environment.ContentRootPath, "Brain", "Identity")));
+string identityFolder = Path.Combine(builder.Environment.ContentRootPath, "Brain", "Identity");
+builder.Services.AddSingleton(new Callosum(identityFolder));
 builder.Services.AddScoped(sp => new SelfModel(
     sp.GetRequiredService<AliceDbContext>(),
-    sp.GetRequiredService<Callosum>().SelfPath,
+    identityFolder,
     sp.GetRequiredService<ILogger<SelfModel>>()));
 builder.Services.AddSingleton(new SelfFiles(Path.Combine(builder.Environment.ContentRootPath, "..")));
 

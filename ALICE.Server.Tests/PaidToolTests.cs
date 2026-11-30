@@ -396,7 +396,7 @@ public class OpenAIToolsTests
     [Fact]
     public void Her_own_model_hears_about_the_right_tools()
     {
-        string rules = Callosum.OwnModelToolRules;
+        string rules = ToolRules.OwnModel;
         Assert.Contains(MemoryTools.Rules, rules);
         Assert.Contains(PaidTools.Rules, rules);
         Assert.Contains(SelfFileTools.Rules, rules);

@@ -117,7 +117,7 @@ public class SelfFilesTests : IDisposable
     }
 }
 
-// The callosum joins core.md, her tool rules and self.md (last) into her instructions.
+// The callosum joins core.md, self.md, the callosum rule and her tool rules (last) into her instructions.
 public class CallosumTests : IDisposable
 {
     private readonly string brain = Path.Combine(Path.GetTempPath(), "alice-brain-" + Guid.NewGuid().ToString("N"));
@@ -125,57 +125,67 @@ public class CallosumTests : IDisposable
     public CallosumTests() => Directory.CreateDirectory(brain);
     public void Dispose() => Directory.Delete(brain, recursive: true);
 
-    private void Write(string file, string text, int secondsLater = 0)
-    {
-        string path = Path.Combine(brain, file);
-        File.WriteAllText(path, text);
-        if (secondsLater > 0)
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddSeconds(secondsLater));   // a clearly newer write
-    }
+    private void Write(string file, string text) => File.WriteAllText(Path.Combine(brain, file), text);
 
     private Callosum Instructions() => new(brain);
 
     [Fact]
-    public void Uses_core_then_the_tool_rules_then_self_last()
+    public void Uses_core_then_self_then_the_callosum_rule_then_the_tool_rules()
     {
         Write("core.md", "You are ALICE. Be honest.");
         Write("self.md", "I like rocks.");
 
-        string text = Instructions().Text;
-
-        // Her voice comes last, where models weigh instructions most.
-        Assert.StartsWith("You are ALICE. Be honest.", text);
-        Assert.True(text.IndexOf(Callosum.ToolRules) < text.IndexOf(Callosum.CallosumRule));
-        Assert.EndsWith(Callosum.CallosumRule + "\n\nI like rocks.", text);
+        string Expected(string toolRules) =>
+            "You are ALICE. Be honest.\n\nI like rocks.\n\n" + Callosum.CallosumRule + "\n\n" + toolRules;
+        Assert.Equal(Expected(ToolRules.OpenAI), Instructions().Build(ToolRules.OpenAI));
+        Assert.Equal(Expected(ToolRules.OwnModel), Instructions().Build(ToolRules.OwnModel));
     }
 
     [Fact]
-    public void Without_self_md_the_tool_rules_come_last()
+    public void With_an_empty_self_md_she_still_gets_her_core_callosum_rule_and_tool_rules()
     {
         Write("core.md", "Core only.");
-        Assert.EndsWith(Callosum.ToolRules, Instructions().Text);
+        Write("self.md", "");
+        // Extra blank lines are fine here.
+        Assert.StartsWith("Core only.", Instructions().Identity);
+        Assert.EndsWith(Callosum.CallosumRule, Instructions().Identity);
+        Assert.EndsWith(Callosum.CallosumRule + "\n\n" + ToolRules.OpenAI, Instructions().Build(ToolRules.OpenAI));
     }
 
     [Fact]
-    public void The_real_self_md_has_a_voice_with_examples()
+    public void The_real_self_md_describes_her_voice()
     {
         string self = File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", "Brain", "Identity", "self.md"));
         Assert.Contains("## How you speak", self);
-        Assert.Contains("ALICE:", self);   // example replies, the most reliable way to set a voice
         Assert.True(self.Length <= SelfModel.MaxChars, $"self.md is {self.Length} characters; the limit is {SelfModel.MaxChars}.");
     }
 
     [Fact]
-    public void Identity_has_core_and_self_but_no_tool_rules()
+    public void Identity_is_core_self_and_the_callosum_rule_without_tool_rules()
     {
         Write("core.md", "Core.");
         Write("self.md", "Self.");
+        Assert.Equal("Core.\n\nSelf.\n\n" + Callosum.CallosumRule, Instructions().Identity);
+    }
 
-        string identity = Instructions().Identity;
+    [Fact]
+    public void A_locked_file_is_an_error_until_it_is_unlocked()
+    {
+        Write("core.md", "Core.");
+        var instructions = Instructions();
 
-        Assert.StartsWith("Core.", identity);
-        Assert.EndsWith("Self.", identity);
-        Assert.DoesNotContain(ReferenceData.Rules, identity);
+        using (new FileStream(Path.Combine(brain, "core.md"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.Throws<IOException>(() => instructions.Core);
+
+        Assert.Equal("Core.", instructions.Core);
+    }
+
+    [Fact]
+    public void A_missing_file_is_an_error_instead_of_leaving_part_of_her_out()
+    {
+        Write("core.md", "Core.");
+        Assert.Throws<FileNotFoundException>(() => Instructions().Build(ToolRules.OwnModel));   // no self.md
+        Assert.Throws<FileNotFoundException>(() => Instructions().Self);
     }
 
     [Fact]
@@ -184,30 +194,23 @@ public class CallosumTests : IDisposable
         Write("core.md", "Core one.");
         Write("self.md", "Self one.");
         var instructions = Instructions();
-        Assert.Contains("Self one.", instructions.Text);
+        Assert.Contains("Self one.", instructions.Build(ToolRules.OpenAI));
 
-        Write("self.md", "Self two.", secondsLater: 5);
-        Assert.Contains("Self two.", instructions.Text);
+        Write("self.md", "Self two.");
+        Assert.Contains("Self two.", instructions.Build(ToolRules.OpenAI));
 
-        Write("core.md", "Core two.", secondsLater: 10);
-        Assert.StartsWith("Core two.", instructions.Text);
+        Write("core.md", "Core two.");
+        Assert.StartsWith("Core two.", instructions.Build(ToolRules.OpenAI));
     }
 
     [Fact]
-    public void Without_self_md_she_is_just_her_core()
+    public void With_an_empty_core_md_she_starts_with_her_self()
     {
-        Write("core.md", "Core only.");
-        string text = Instructions().Text;
-        Assert.StartsWith("Core only.", text);
-        Assert.DoesNotContain(Callosum.CallosumRule, text);
-    }
-
-    [Fact]
-    public void Without_core_md_she_starts_with_her_tool_rules()
-    {
+        Write("core.md", "");
         Write("self.md", "Self.");
-        Assert.StartsWith(Callosum.ToolRules, Instructions().Text);
-        Assert.Equal(Callosum.CallosumRule + "\n\nSelf.", Instructions().Identity);
+        // Extra blank lines are fine here.
+        Assert.Equal("Self.\n\n" + Callosum.CallosumRule, Instructions().Identity.Trim());
+        Assert.Equal("Self.\n\n" + Callosum.CallosumRule + "\n\n" + ToolRules.OpenAI, Instructions().Build(ToolRules.OpenAI).Trim());
         Assert.Equal("", Instructions().Core);
     }
 
@@ -215,16 +218,16 @@ public class CallosumTests : IDisposable
     public void The_real_core_keeps_her_honest_and_her_tool_rules_tell_her_to_check_her_files()
     {
         string core = File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", "Brain", "Identity", "core.md"));
-        Assert.Contains("Honesty over approval", core);
+        Assert.Contains("honesty over approval", core, StringComparison.OrdinalIgnoreCase);
         // How she explains herself lives with the tool, which is part of her instructions on every message.
         Assert.Contains("instead of answering", SelfFileTools.Rules);
-        Assert.Contains(SelfFileTools.Rules, Callosum.ToolRules);
+        Assert.Contains(SelfFileTools.Rules, ToolRules.OpenAI);
     }
 
     [Fact]
-    public void Voice_examples_are_read_from_self_md()
+    public void Voice_examples_come_only_from_their_section()
     {
-        string self = """
+        string text = """
             ## How you speak
             User: not an example (wrong section)
             ALICE: no
@@ -245,7 +248,7 @@ public class CallosumTests : IDisposable
             ALICE: no
             """;
 
-        var examples = VoiceExample.Parse(self);
+        var examples = VoiceExample.Parse(text);
 
         Assert.Equal(2, examples.Count);
         Assert.Equal(new VoiceExample("what's 2 + 2?", "Four. Even the stones knew that."), examples[0]);
@@ -262,9 +265,19 @@ public class CallosumTests : IDisposable
     [Fact]
     public void The_real_self_md_examples_are_picked_up()
     {
-        Write("core.md", "Core.");
         Write("self.md", File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", "Brain", "Identity", "self.md")));
-        Assert.InRange(Instructions().VoiceExamples.Count, 2, VoiceExample.Max);
+        Assert.InRange(VoiceExample.Parse(Instructions().Self).Count, 2, VoiceExample.Max);
+    }
+
+    [Fact]
+    public void Picks_up_edits_to_her_examples_without_a_restart()
+    {
+        Write("self.md", "## How you sound\n\nUser: hi\nALICE: One.");
+        var instructions = Instructions();
+        Assert.Equal("One.", VoiceExample.Parse(instructions.Self).Single().Alice);
+
+        Write("self.md", "## How you sound\n\nUser: hi\nALICE: Two.");
+        Assert.Equal("Two.", VoiceExample.Parse(instructions.Self).Single().Alice);
     }
 
     // Starts from this test file's own folder (the tests may run from a build folder elsewhere).
