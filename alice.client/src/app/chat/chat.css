@@ -175,6 +175,14 @@ header::after {
   display: flex;
   flex-direction: column;
   min-height: 0; /* lets the messages scroll inside instead of stretching the page */
+  transition: opacity 0.2s ease; /* each half of the fade; keep it the same as FADE_MS in chat.ts */
+}
+
+/* Switching agents or Temporary, opening or deleting a chat, or New chat: fades out with this class, and
+   back in when it's taken off (see fadeTo in chat.ts). */
+.stage.fading {
+  opacity: 0;
+  pointer-events: none; /* no clicking what's on its way out */
 }
 
 /* The picture: centered and faint enough that the text stays easy to read. Never catches clicks. */

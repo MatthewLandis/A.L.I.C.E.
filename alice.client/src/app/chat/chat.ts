@@ -16,6 +16,11 @@ import { Agent, Approval, ChatMessage, ChatRequest, Finding, ConversationInfo, P
 // Who A.L.I.C.E. greets on the start screen.
 const USER_NAME = 'Matthew';
 
+// How long the fade out takes when the chat on screen changes (another agent, another chat...), in milliseconds
+// (the fade back in takes as long).
+// Keep it the same as the transition on .stage in chat.css.
+export const FADE_MS = 200;
+
 @Component({
   selector: 'app-chat',
   imports: [DatePipe, FormsModule, MarkdownPipe, CopyButtons, Sidebar, ImageViewer], // step 2: hands them to the HTML
@@ -68,7 +73,12 @@ export class Chat {
 
   // Runs once when the page opens: load the past-chats list, and reopen the last chat if there was one.
   constructor() {
-    inject(DestroyRef).onDestroy(() => clearInterval(this.ticker)); // stop the timer if the page goes away
+    inject(DestroyRef).onDestroy(() => { // stop the timers if the page goes away
+      clearInterval(this.ticker);
+      clearTimeout(this.fadeTimer);
+    });
+    // Load all three pictures now, so the first switch doesn't fade in without one.
+    for (const agent of Object.keys(ABOUT)) new Image().src = `/images/${agent}.webp`;
     this.loadConversations();
     this.loadDeweyWaiting();
     // Search: switchMap drops an older search's answer if you've typed more since.
@@ -83,6 +93,7 @@ export class Chat {
     const text = this.draft().trim();
     const files = this.pending();
     if ((!text && files.length === 0) || this.sending()) return; // need some text or an attachment
+    this.finishFade(); // sent during the fade: it goes to the agent or chat you just picked
 
     const temporary = this.temporary();
     const isNewChat = this.conversationId() === null && !temporary;
@@ -144,7 +155,7 @@ export class Chat {
   // "Open chat" on a reminder card (e.g. a Claude task that stopped): shows that chat.
   openFromCard(conversationId: number) {
     if (this.sending()) return;
-    this.openChat(conversationId);
+    this.openChat(conversationId, true);
   }
 
   // The marker on the D.E.W.E.Y. button: cards in his latest daily report that wait for an answer.
@@ -175,6 +186,7 @@ export class Chat {
   // Adds ALICE's (empty) reply at the end and fills it in as the server streams her answer.
   // Used by send() and by Edit / Regenerate.
   private streamReply(request: ChatRequest, isNewChat: boolean) {
+    this.opening?.unsubscribe(); // a chat still loading must not replace this one while the reply comes in
     this.sending.set(true);
     this.startTimer();
     const agent = this.agent();
@@ -381,7 +393,8 @@ export class Chat {
   // Removes everything after your message (here and on the server) and streams a new answer.
   // Returns false if it didn't start (e.g. you cancelled the warning).
   private answerAgain(userIndex: number, text: string): boolean {
-    if (!this.canAnswerAgain(userIndex)) return false;
+    // Not during a fade: this chat is on its way out (maybe deleted), and the keyboard can still reach its buttons.
+    if (this.fading() || !this.canAnswerAgain(userIndex)) return false;
     const later = this.messages().slice(userIndex + 1);
     // Claude's file changes in those replies stay in your files; their Undo buttons would be gone.
     const unUndone = later.some((m) => m.undo && m.undo.state !== 'done' && m.undo.state !== 'gone');
@@ -533,11 +546,27 @@ export class Chat {
     if (undo) this.updateMessage(index, { undo: { ...undo, ...changes } });
   }
 
+  private opening?: Subscription; // the saved chat being loaded (cancelled if you pick something else)
+  private readonly deletedIds = new Set<number>(); // chats you deleted, so one that was already opening can't come back
+
   // Show a saved chat: ask the server for its messages and put them on screen.
-  openChat(id: number) {
-    this.temporary.set(false);
-    this.chat.getMessages(id).subscribe({
-      next: (stored) => {
+  // fade: true when you click a chat; false when the page opens, where there's nothing to fade out.
+  // The messages are loaded before the fade starts, so a slow server never leaves the screen empty.
+  openChat(id: number, fade = false) {
+    this.opening?.unsubscribe(); // clicked two chats quickly: only the last one opens
+    const show = (change: () => void) => {
+      // The chat that's already open just reloads. (During a fade it has to wait its turn, to replace what was coming.)
+      if (this.fading() || (fade && id !== this.conversationId())) this.fadeTo(change);
+      else change();
+    };
+    const startFresh = () => {
+      this.temporary.set(false);
+      this.newChat();
+    };
+    this.opening = this.chat.getMessages(id).subscribe({
+      next: (stored) => show(() => {
+        if (this.deletedIds.has(id)) return startFresh(); // deleted while it was loading or fading in
+        this.temporary.set(false); // only now: until then, the chat on screen may still be a temporary one
         this.conversationId.set(id);
         saveChat(id);
         // Who it's with: whoever replied in it (or what the chat list says), otherwise ALICE.
@@ -558,10 +587,10 @@ export class Chat {
           // Replay Claude's saved events, so its work looks the same as when it happened.
           return (m.agentLog ?? []).reduce(applyAgentEvent, message);
         }));
-      },
+      }),
       error: (err) => {
         console.log(err); // e.g. the chat was deleted: just start fresh
-        this.newChat();
+        show(startFresh);
       },
     });
   }
@@ -582,13 +611,19 @@ export class Chat {
   // A chat in the list was clicked (on phones the list closes again).
   openFromSidebar(id: number) {
     if (this.sending()) return;
-    this.openChat(id);
+    this.openChat(id, true);
     if (!isWideScreen()) this.sidebarOpen.set(false);
   }
 
+  // "New chat": a saved chat (not a temporary one), with whoever's button is lit.
   newChatFromSidebar() {
     if (this.sending()) return;
-    this.setTemporary(false);
+    this.opening?.unsubscribe(); // a chat still loading: you want a new one instead
+    if (!this.fading() && this.messages().length === 0) {
+      this.setTemporary(false); // already empty: nothing to fade
+    } else {
+      this.fadeToNewChat(this.pickedAgent(), false); // clicked Claude, then New chat during the fade: still Claude
+    }
     if (!isWideScreen()) this.sidebarOpen.set(false);
   }
 
@@ -605,8 +640,13 @@ export class Chat {
   deleteChat(id: number) {
     this.chat.deleteConversation(id).subscribe({
       next: () => {
+        this.deletedIds.add(id);
         this.conversations.update((list) => list.filter((c) => c.id !== id));
-        if (id === this.conversationId() && !this.sending()) this.newChat(); // it was open: empty screen
+        if (id !== this.conversationId() || this.sending()) return;
+        // It was open: forget it right away, and fade to an empty chat
+        // (unless it's already fading out to something else you picked).
+        saveChat(null);
+        if (!this.fading()) this.fadeToNewChat(this.agent(), this.temporary());
       },
       error: (err) => console.log(err),
     });
@@ -623,6 +663,8 @@ export class Chat {
 
   // Switching temporary on or off always starts a fresh chat, so the two never mix. Works with all three.
   setTemporary(on: boolean) {
+    this.finishFade();
+    this.opening?.unsubscribe(); // a chat still loading must not replace the new one
     this.newChat();
     this.temporary.set(on);
   }
@@ -633,6 +675,66 @@ export class Chat {
     if (this.sending() || (agent === this.agent() && this.messages().length === 0)) return;
     this.newChat();
     this.agent.set(agent);
+  }
+
+  // ---- The fade when you switch agents or Temporary, open or delete a chat, or click New chat ----
+  readonly fading = signal(false); // true while the old chat fades out (class "fading")
+  readonly switchingTo = signal<Agent | null>(null); // the agent you picked, during that fade (null = none)
+  readonly pickedAgent = computed(() => this.switchingTo() ?? this.agent()); // whose button is lit: right away
+  // The same two for the Temporary switch, so it moves as soon as you click it.
+  private readonly switchingTemporary = signal<boolean | null>(null);
+  readonly pickedTemporary = computed(() => this.switchingTemporary() ?? this.temporary());
+  private fadeTimer?: ReturnType<typeof setTimeout>;
+  private afterFade?: () => void; // what to do once nothing shows: start a new chat, or show the saved one
+
+  switchAgent(agent: Agent) {
+    if (this.sending()) return;
+    this.opening?.unsubscribe(); // a chat still loading: you want this agent instead
+    if (!this.fading() && agent === this.agent() && this.messages().length === 0) return; // already there
+    this.fadeToNewChat(agent, this.pickedTemporary());
+  }
+
+  // The Temporary switch. It fades on an empty chat too.
+  switchTemporary(on: boolean) {
+    this.opening?.unsubscribe(); // a chat still loading: you want a new one instead
+    this.fadeToNewChat(this.pickedAgent(), on);
+  }
+
+  // Fade to an empty chat. The callers pass on what you already picked during this fade, so quickly clicking
+  // Temporary and then Claude gives you a temporary chat with Claude (not a saved one).
+  private fadeToNewChat(agent: Agent, temporary: boolean) {
+    this.fadeTo(() => {
+      // Not setTemporary(): it would also stop a saved chat you clicked during this fade, which opens next.
+      this.newChat();
+      this.temporary.set(temporary);
+      this.setAgent(agent);
+    });
+    this.switchingTo.set(agent);
+    this.switchingTemporary.set(temporary);
+  }
+
+  // Fade out, and once nothing shows, make the change and fade back in.
+  // Called again during the fade, only the last change happens.
+  private fadeTo(change: () => void) {
+    this.afterFade = change;
+    this.switchingTo.set(null); // fadeToNewChat sets these two again
+    this.switchingTemporary.set(null);
+    if (this.fading()) return; // the timer is already running
+    this.fading.set(true);
+    this.fadeTimer = setTimeout(() => this.finishFade(), FADE_MS);
+  }
+
+  // Make the change now. Runs when the fade out ends, or sooner if you send a message during it.
+  // Does nothing if there's no fade.
+  // (Doesn't stop a chat that's still loading: you may have clicked it during this fade, so it opens next.)
+  private finishFade() {
+    const change = this.afterFade;
+    clearTimeout(this.fadeTimer);
+    this.afterFade = undefined;
+    this.switchingTo.set(null);
+    this.switchingTemporary.set(null);
+    this.fading.set(false); // takes "fading" off, so it fades back in
+    change?.();
   }
 
   readonly agentName = agentName;

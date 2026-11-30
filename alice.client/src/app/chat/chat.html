@@ -14,16 +14,16 @@
     }
     <!-- Picking someone else starts a new chat with them. -->
     <div class="agent-picker" role="group" aria-label="Talk to">
-      <button type="button" [attr.aria-pressed]="agent() === 'alice'" [disabled]="sending()" (click)="setAgent('alice')">
+      <button type="button" [attr.aria-pressed]="pickedAgent() === 'alice'" [disabled]="sending()" (click)="switchAgent('alice')">
         <img src="/images/icons/alice.png" alt="" /><span class="name">A.L.I.C.E.</span>
       </button>
       <span class="divider" aria-hidden="true"></span>
-      <button type="button" [attr.aria-pressed]="agent() === 'claude'" [disabled]="sending()" (click)="setAgent('claude')">
+      <button type="button" [attr.aria-pressed]="pickedAgent() === 'claude'" [disabled]="sending()" (click)="switchAgent('claude')">
         <img src="/images/icons/claude.png" alt="" /><span>Claude</span>
       </button>
       <span class="divider" aria-hidden="true"></span>
       <!-- The number: cards in his nightly report still waiting for you (the "🧹 Daily inspection" chat). -->
-      <button type="button" [attr.aria-pressed]="agent() === 'dewey'" [disabled]="sending()" (click)="setAgent('dewey')"
+      <button type="button" [attr.aria-pressed]="pickedAgent() === 'dewey'" [disabled]="sending()" (click)="switchAgent('dewey')"
               [title]="deweyWaiting() ? deweyWaiting() + ' card(s) waiting in his Daily inspection chat' : ''">
         <img src="/images/icons/dewey.png" alt="" /><span class="name">D.E.W.E.Y.</span>
         @if (deweyWaiting()) { <span class="waiting">{{ deweyWaiting() }}</span> }
@@ -33,16 +33,17 @@
     <label class="toggle" title="Temporary chat: nothing is saved">
       <span>Temporary</span>
       <i class="bx bx-ghost" aria-hidden="true"></i><!-- phones: instead of the word (see chat.css) -->
-      <input type="checkbox" aria-label="Temporary chat" [checked]="temporary()"
-             (change)="setTemporary($any($event.target).checked)" />
+      <input type="checkbox" aria-label="Temporary chat" [checked]="pickedTemporary()"
+             (change)="switchTemporary($any($event.target).checked)" />
     </label>
   </header>
 
   <!-- stage: everything under the top bar (the picture, the messages and the message box).
        class "start" = an empty chat: greeting and message box on the left, the picture on the right.
        Once you're chatting: messages in the middle, the message box at the bottom, the picture faint behind them.
-       It's the same HTML both times (only chat.css differs), so the message box keeps your cursor. -->
-  <div class="stage" [class.start]="messages().length === 0">
+       It's the same HTML both times (only chat.css differs), so the message box keeps your cursor.
+       class "fading" = you're switching agents or Temporary, opening or deleting a chat, or starting a new one: it all fades out, then the new one fades in. -->
+  <div class="stage" [class.start]="messages().length === 0" [class.fading]="fading()">
   <!-- This agent's picture (see .art in chat.css). It doesn't scroll; the messages scroll over it. -->
   <div [class]="'art ' + agent()" aria-hidden="true"></div>
   <!-- The message list scrolls; column-reverse keeps the newest message in view. -->
