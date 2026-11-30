@@ -3,7 +3,7 @@ import { AgentEvent, Approval, ChatMessage, StreamEvent, ToolUse, UndoFile, Work
 // Turns Claude's events into what the chat shows. Plain functions (no Angular), so they're easy to test,
 // and the same code is used for live events AND for reopened chats (which replay the saved events).
 
-const AGENT_EVENTS = new Set(['progress', 'narration', 'checklist', 'file_change', 'approval', 'approval_done', 'undo_available', 'undone', 'second_opinion', 'tool_use', 'finding']);
+const AGENT_EVENTS = new Set(['progress', 'narration', 'checklist', 'file_change', 'approval', 'approval_done', 'undo_available', 'undone', 'tool_use', 'finding']);
 
 export function isAgentEvent(event: StreamEvent): event is AgentEvent {
   return AGENT_EVENTS.has(event.type);
@@ -33,8 +33,6 @@ export function applyAgentEvent(msg: ChatMessage, event: AgentEvent): ChatMessag
       return { ...msg, undo: { id: event.id, files: event.files, state: 'available' } };
     case 'undone':
       return msg.undo?.id === event.id ? { ...msg, undo: { ...msg.undo, state: 'done' } } : msg;
-    case 'second_opinion':
-      return { ...msg, secondOpinion: { verdict: event.verdict, note: event.note, points: event.points ?? [] } };
     case 'tool_use':
       return { ...msg, tools: [...(msg.tools ?? []), { tool: event.tool, label: event.label, detail: event.detail }] };
     case 'finding': {
@@ -42,10 +40,12 @@ export function applyAgentEvent(msg: ChatMessage, event: AgentEvent): ChatMessag
       const { type, ...finding } = event;
       return { ...msg, findings: [...(msg.findings ?? []).filter((f) => f.id !== finding.id), finding] };
     }
+    default:
+      return msg; // saved by an older version (e.g. Claude's second opinion, removed since): skip it
   }
 }
 
-// The one-line tool trace: "Web search ×2 · Read file ×3 · Second opinion" (in the order first used).
+// The one-line tool trace: "Web search ×2 · Read file ×3" (in the order first used).
 export function toolSummary(tools: ToolUse[] | undefined): string {
   const counts = new Map<string, number>();
   for (const t of tools ?? []) counts.set(t.label, (counts.get(t.label) ?? 0) + 1);

@@ -64,7 +64,6 @@ public record Redaction(int Id, string Text, bool Changed);
 public class OpenAIService(ResponsesClient client, IConfiguration config, ILogger<OpenAIService> logger) : IMemoryAI, IJournalAI, IReflectionAI
 {
     private readonly string model = config["OpenAI:Model"]!;
-    public string Model => model;
 
     // Token totals for this request (all calls added together).
     public int Calls { get; private set; }
@@ -73,42 +72,13 @@ public class OpenAIService(ResponsesClient client, IConfiguration config, ILogge
     public int OutputTokens { get; private set; }
     public int ReasoningTokens { get; private set; }
 
-    // cancel: stops the request midway (e.g. you pressed Stop), so no more tokens are spent.
-    public async Task<ResponseResult> RespondAsync(CreateResponseOptions options, CancellationToken cancel = default)
+    private async Task<ResponseResult> RespondAsync(CreateResponseOptions options)
     {
         Prepare(options);
         options.StreamingEnabled = false;
-        ResponseResult response = await client.CreateResponseAsync(options, cancel);
+        ResponseResult response = await client.CreateResponseAsync(options);
         Track(response);
         return response;
-    }
-
-    // Same as RespondAsync, but hands each piece of text to onDelta the moment it arrives
-    // (that's what makes ALICE's reply appear word by word in the browser).
-    public async Task<ResponseResult> RespondStreamingAsync(CreateResponseOptions options, Func<string, Task> onDelta,
-        CancellationToken cancel = default)
-    {
-        Prepare(options);
-        options.StreamingEnabled = true;   // the SDK requires this flag for streaming calls
-        await foreach (StreamingResponseUpdate update in await client.CreateResponseStreamingAsync(options, cancel))
-        {
-            switch (update)
-            {
-                case StreamingResponseOutputTextDeltaUpdate delta:
-                    await onDelta(delta.Delta);
-                    break;
-                case StreamingResponseCompletedUpdate completed:
-                    Track(completed.Response);
-                    return completed.Response;   // the full response: tool calls, images, usage
-                case StreamingResponseFailedUpdate failed:
-                    throw new InvalidOperationException($"OpenAI failed: {failed.Response?.Error?.Message}");
-                case StreamingResponseIncompleteUpdate incomplete:
-                    throw new InvalidOperationException($"OpenAI stopped early: {incomplete.Response?.IncompleteStatusDetails?.Reason}");
-                case StreamingResponseErrorUpdate error:
-                    throw new InvalidOperationException($"OpenAI error: {error.Message}");
-            }
-        }
-        throw new InvalidOperationException("OpenAI stream ended without a response.");
     }
 
     // Merge the old summary with some older messages into one new summary.
@@ -160,9 +130,9 @@ public class OpenAIService(ResponsesClient client, IConfiguration config, ILogge
 
     // Estimated cost in US dollars of everything this request used, from the prices in appsettings.json.
     // Returns null when the prices haven't been filled in.
-    public decimal? EstimateCost(int webSearches, int images) =>
+    public decimal? EstimateCost() =>
         CostCalculator.Estimate(config.GetSection("OpenAI:Pricing"),
-            InputTokens, CachedTokens, OutputTokens, webSearches, images);
+            InputTokens, CachedTokens, OutputTokens, webSearches: 0, images: 0);
 
     public void LogUsage(decimal? cost)
     {

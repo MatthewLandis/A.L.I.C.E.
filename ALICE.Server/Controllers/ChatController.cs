@@ -4,32 +4,11 @@ using ALICE.Server.Services;
 
 namespace ALICE.Server.Controllers;
 
-// The chat endpoints. All the real work happens in Services/ChatPipeline.cs.
+// The chat endpoint. All the real work happens in Services/ChatPipeline.cs.
 [ApiController]
 [Route("api/chat")]
 public class ChatController(ChatPipeline pipeline, ILogger<ChatController> logger) : ControllerBase
 {
-    // POST /api/chat → waits for the whole reply, then returns it as JSON.
-    [HttpPost]
-    [RequestSizeLimit(MaxRequestBytes)]
-    public async Task<ActionResult<ChatResponse>> Post(ChatRequest request)
-    {
-        if (IsEmpty(request))
-            return BadRequest("Message is required.");
-        try
-        {
-            return Ok(await pipeline.Handle(request));
-        }
-        catch (ConversationNotFoundException ex)
-        {
-            return NotFound(ex.Message);
-        }
-        catch (Exception ex) when (ex is AttachmentRejectedException or AnswerAgainException)
-        {
-            return BadRequest(ex.Message);
-        }
-    }
-
     // Room for 5 attachments of up to 20 MB each (base64 text is about a third bigger than the file).
     private const long MaxRequestBytes = 150L * 1024 * 1024;
 

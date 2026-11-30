@@ -72,6 +72,49 @@ public class OllamaChatTests
         Assert.Contains("can't see images", content);
     }
 
+    // The same schema object is used for every call (PaidToolChooser, DeweyJudge).
+    // Once, the second call always failed: "The node already has a parent."
+    [Fact]
+    public async Task The_same_answer_format_can_be_used_again_and_again()
+    {
+        var ollama = new FakeOllama();
+        var chat = new OllamaChat(new HttpClient(ollama), new OllamaSettings());
+        var schema = new System.Text.Json.Nodes.JsonObject { ["type"] = "object" };
+        for (int i = 0; i < 3; i++)
+            Assert.True((await chat.AskJson("m", "system", "user", schema, default, 28_672, 300))!["ok"]!.GetValue<bool>());
+        Assert.Equal(3, ollama.Bodies.Count);
+        Assert.All(ollama.Bodies, b => Assert.Contains("\"format\":{\"type\":\"object\"}", b));
+        Assert.All(ollama.Bodies, b => Assert.Contains("\"num_ctx\":28672", b));
+        Assert.All(ollama.Bodies, b => Assert.Contains("\"num_predict\":300", b));
+    }
+
+    [Fact]
+    public async Task Choosing_a_paid_tool_works_every_time()
+    {
+        var settings = new OllamaSettings();
+        var ollama = new FakeOllama { Answer = """{"action":"image","text":"a fox"}""" };
+        var chooser = new PaidToolChooser(new OllamaChat(new HttpClient(ollama), settings), settings,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PaidToolChooser>.Instance);
+        for (int i = 0; i < 3; i++)
+            Assert.Equal("create_image", (await chooser.Choose([new("user", "draw a fox")], default))?.Tool);
+    }
+
+    private class FakeOllama : HttpMessageHandler
+    {
+        public string Answer { get; set; } = """{"ok":true}""";
+        public List<string> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            Bodies.Add(await request.Content!.ReadAsStringAsync(cancel));
+            var reply = new System.Text.Json.Nodes.JsonObject
+            {
+                ["message"] = new System.Text.Json.Nodes.JsonObject { ["content"] = Answer },
+            };
+            return new HttpResponseMessage { Content = new StringContent(reply.ToJsonString()) };
+        }
+    }
+
     [Fact]
     public void Tools_keep_their_name_and_schema()
     {

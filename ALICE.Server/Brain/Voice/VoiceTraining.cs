@@ -38,12 +38,6 @@ public class VoiceTraining(AliceDbContext db)
         return null;
     }
 
-    public async Task<(int Approved, int Rewritten)> Counts()
-    {
-        var kinds = await db.VoiceMarks.Select(v => v.Kind).ToListAsync();
-        return (kinds.Count(k => k == VoiceMark.Approved), kinds.Count(k => k == VoiceMark.Rewritten));
-    }
-
     // One training conversation per mark, in the exact shape her own model sees in a chat:
     // her trained system prompt, the reference data (facts she had back then), the chat before the reply
     // (earlier replies replaced by your rewrites of them), then the reply: yours if you rewrote it.
@@ -86,7 +80,7 @@ public class VoiceTraining(AliceDbContext db)
             foreach (var m in before)
             {
                 if (m.Role == "alice")
-                    messages.Add(OllamaChat.Message("assistant", rewrites.GetValueOrDefault(m.Id, m.Text)));
+                    messages.Add(OllamaChat.Message("assistant", rewrites.GetValueOrDefault(m.Id, WebSources.Remove(m.Text))));
                 else
                     messages.Add(OllamaChat.Message("user",
                         string.Concat(m.Files.Select(f => $"[Attached: {f}]\n")) + m.Text));

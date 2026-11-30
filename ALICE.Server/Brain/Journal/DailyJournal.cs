@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using ALICE.Server.Data;
@@ -48,7 +47,7 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
             .Where(m => m.CreatedAt >= from && m.CreatedAt < to && (m.Role == "user" || m.Role == "alice" || m.Role == "memory")
                         && m.Conversation.Agent == Conversation.Alice)
             .OrderBy(m => m.Id)
-            .Select(m => new DayMessage(m.ConversationId, m.Conversation.Title, m.Role, m.Text, m.CreatedAt, m.AgentLog))
+            .Select(m => new DayMessage(m.ConversationId, m.Conversation.Title, m.Role, m.Text, m.CreatedAt))
             .ToListAsync(cancel);
         int fromUser = messages.Count(m => m.Role == "user");
         if (fromUser == 0)
@@ -96,7 +95,7 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
     {
         static string Cut(string? s) { s = (s ?? "").Trim(); return s.Length > MaxFieldChars ? s[..MaxFieldChars] : s; }
         return (found ?? [])
-            .Where(f => f.With is "user" or "claude"
+            .Where(f => f.With is "user"
                         && Disagreement.Outcomes.ContainsKey(f.Outcome ?? "")
                         && !string.IsNullOrWhiteSpace(f.Topic))
             .Take(MaxDisagreementsPerDay)
@@ -145,10 +144,7 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
                 string body = m.Text.Length > MaxCharsPerMessage ? m.Text[..MaxCharsPerMessage] + " …(cut)" : m.Text;
                 string time = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(m.CreatedAt, DateTimeKind.Utc), timeZone).ToString("HH:mm");
                 string who = m.Role switch { "user" => "User", "alice" => "ALICE", _ => "[memory]" };
-                string line = "";
-                foreach (string note in SecondOpinions(m.AgentLog))
-                    line += $"[{time}] Claude (second opinion on my draft): {ReferenceData.Clean(note)}\n";
-                line += $"[{time}] {who}: {ReferenceData.Clean(body)}\n";
+                string line = $"[{time}] {who}: {ReferenceData.Clean(body)}\n";
                 text.Append(line);
                 used += line.Length;
                 shown++;
@@ -158,46 +154,10 @@ public class DailyJournal(AliceDbContext db, IJournalAI ai, Func<string> identit
             text.Append($"\n(…{messages.Count - shown} more message(s) that day not shown: too long to read in full)\n");
         return text.Append("</messages>").ToString();
     }
-
-    // Claude's second opinions saved with one of her replies (the "second_opinion" events in AgentLog;
-    // only saved when Claude added something or disagreed), as one line each: verdict, note and points.
-    public static List<string> SecondOpinions(string? agentLog)
-    {
-        var notes = new List<string>();
-        if (string.IsNullOrWhiteSpace(agentLog))
-            return notes;
-        try
-        {
-            using JsonDocument json = JsonDocument.Parse(agentLog);
-            if (json.RootElement.ValueKind != JsonValueKind.Array)
-                return notes;
-            foreach (JsonElement e in json.RootElement.EnumerateArray())
-            {
-                if (e.ValueKind != JsonValueKind.Object || Str(e, "type") != "second_opinion")
-                    continue;
-                string note = $"{Str(e, "verdict")}. {Str(e, "note")}".Trim();
-                if (e.TryGetProperty("points", out JsonElement points) && points.ValueKind == JsonValueKind.Array)
-                    foreach (JsonElement p in points.EnumerateArray())
-                        note += $" [{Str(p, "severity")}] {Str(p, "claim")}: {Str(p, "issue")}";
-                notes.Add(note.Length > MaxCharsPerMessage ? note[..MaxCharsPerMessage] + " …(cut)" : note);
-            }
-        }
-        catch (JsonException) { }   // an unreadable log just means no notes
-        return notes;
-    }
-
-    // Reads a text property whatever its casing ("note" or "Note"): the log is written with web (camelCase) names.
-    private static string Str(JsonElement e, string name)
-    {
-        foreach (JsonProperty p in e.EnumerateObject())
-            if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
-                return p.Value.GetString() ?? "";
-        return "";
-    }
 }
 
-// One message as the journal reads it. AgentLog: only on her replies, where Claude's second opinion is saved.
-public record DayMessage(int ConversationId, string Title, string Role, string Text, DateTime CreatedAt, string? AgentLog = null);
+// One message as the journal reads it.
+public record DayMessage(int ConversationId, string Title, string Role, string Text, DateTime CreatedAt);
 
 // Runs in the background while the server is up: once an hour it checks whether any finished day still
 // needs a journal entry (usually just yesterday, shortly after midnight) and writes it. Then, once a week
@@ -224,7 +184,7 @@ public class JournalJob(IServiceScopeFactory scopes, ILogger<JournalJob> logger)
                     if (written > 0 || reflected)
                     {
                         var ai = scope.ServiceProvider.GetRequiredService<OpenAIService>();
-                        ai.LogUsage(ai.EstimateCost(0, 0));
+                        ai.LogUsage(ai.EstimateCost());
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)

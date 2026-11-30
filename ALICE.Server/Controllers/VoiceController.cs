@@ -8,7 +8,6 @@ using ALICE.Server.Services;
 namespace ALICE.Server.Controllers;
 
 public record VoiceMarkRequest(string Kind, string? Text = null);
-public record VoiceCounts(int Approved, int Rewritten);
 public record VoicePromptExample(string User, string Alice);
 public record VoicePrompt(string System, string ExamplesNote, List<VoicePromptExample> Examples);
 
@@ -17,14 +16,6 @@ public record VoicePrompt(string System, string ExamplesNote, List<VoicePromptEx
 [Route("api/voice")]
 public class VoiceController(AliceDbContext db, Callosum callosum) : ControllerBase
 {
-    // GET /api/voice → how many replies you've marked so far.
-    [HttpGet]
-    public async Task<VoiceCounts> Counts()
-    {
-        var (approved, rewritten) = await new VoiceTraining(db).Counts();
-        return new VoiceCounts(approved, rewritten);
-    }
-
     // PUT /api/voice/42  { "kind": "approved" }  or  { "kind": "rewritten", "text": "…" }
     // Marks reply 42 (replacing an earlier mark on it).
     [HttpPut("{messageId:int}")]
@@ -64,8 +55,8 @@ public class VoiceController(AliceDbContext db, Callosum callosum) : ControllerB
     // as the system prompt, and self.md's practice exchanges right after the reference data (ChatPipeline).
     // prepare_stage2.py frames every training conversation with it, so she trains on exactly what she'll get.
     [HttpGet("prompt")]
-    public VoicePrompt Prompt() => new(callosum.Text, ChatPipeline.VoiceExamplesNote,
-        callosum.VoiceExamples.Select(e => new VoicePromptExample(e.User, e.Alice)).ToList());
+    public VoicePrompt Prompt() => new(callosum.Build(), ChatPipeline.VoiceExamplesNote,
+        ChatPipeline.PracticeExamples(callosum.Self).Select(e => new VoicePromptExample(e.User, e.Reply)).ToList());
 
     // GET /api/voice/export → every marked reply as a training conversation, one JSON per line (stage2.jsonl).
     // Read by training/prepare_stage2.py.

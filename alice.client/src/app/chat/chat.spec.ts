@@ -2,7 +2,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
-import { ABOUT, Chat, formatElapsed, greetingFor } from './chat';
+import { ABOUT, Chat, FADE_MS, formatElapsed, greetingFor } from './chat';
 import { ChatService, parseEvents } from './chat.service';
 import { MarkdownPipe } from './markdown.pipe';
 import { CopyButtons } from './copy-buttons';
@@ -74,7 +74,7 @@ class FakeChatService {
     this.deleted.push(id);
     return of(undefined);
   }
-  getMessages() {
+  getMessages(_id?: number): Observable<StoredMessage[]> {
     return of(this.storedMessages);
   }
   voiceMarks: { id: number; mark: VoiceMark | null }[] = [];
@@ -154,6 +154,303 @@ describe('Chat', () => {
     expect(chat.messages().length).toBe(0);
     expect(chat.conversationId()).toBeNull();
 
+  });
+
+  it('Clicking another agent fades out first, then switches (the last one clicked wins)', () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = TestBed.createComponent(Chat);
+      const chat = fixture.componentInstance;
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      const stage = el.querySelector('.stage')!;
+      const [, claude, dewey] = el.querySelectorAll<HTMLButtonElement>('.agent-picker button');
+
+      claude.click();
+      fixture.detectChanges();
+      expect(stage.classList).toContain('fading');
+      expect(claude.getAttribute('aria-pressed')).toBe('true'); // the button lights up right away
+      expect(chat.agent()).toBe('alice'); // still her on screen while it fades out
+
+      vi.advanceTimersByTime(FADE_MS / 2);
+      dewey.click();
+      vi.advanceTimersByTime(FADE_MS / 2);
+      fixture.detectChanges();
+      expect(chat.agent()).toBe('dewey');
+      expect(stage.classList).not.toContain('fading'); // fades back in
+
+      dewey.click(); // already on an empty chat with him: nothing to fade
+      expect(chat.switchingTo()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('A message sent during the fade goes to the agent you just picked, and stays on screen', () => {
+    vi.useFakeTimers();
+    try {
+      const chat = create();
+      chat.switchAgent('claude');
+      chat.draft.set('Hi');
+      chat.send();
+      expect(fake.requests[0]).toMatchObject({ agent: 'claude', conversationId: null });
+      expect(chat.switchingTo()).toBeNull();
+
+      fake.streams[0].next({ type: 'done', conversationId: 9, reply: 'Hello.', imageUrl: null });
+      fake.streams[0].complete();
+      vi.advanceTimersByTime(FADE_MS); // the fade's timer was stopped, so it can't empty the new chat
+      expect(chat.messages().length).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Clicking a saved chat fades to it once its messages are here; on startup there is no fade', () => {
+    vi.useFakeTimers();
+    try {
+      const chat = create();
+      const answer = new Subject<StoredMessage[]>();
+      vi.spyOn(fake, 'getMessages').mockReturnValue(answer);
+      chat.setTemporary(true);
+      chat.openFromSidebar(12);
+      vi.advanceTimersByTime(FADE_MS * 5);
+      expect(chat.fading()).toBe(false); // a slow server: the old chat stays visible
+      expect(chat.temporary()).toBe(true); // and stays temporary
+
+      answer.next([{ id: 30, role: 'user', text: 'Hi', createdAt: '2026-11-16T10:00:00Z', imageUrl: null }]);
+      expect(chat.fading()).toBe(true);
+      expect(chat.conversationId()).toBeNull(); // not yet: still fading out
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.fading()).toBe(false);
+      expect(chat.conversationId()).toBe(12);
+      expect(chat.temporary()).toBe(false);
+      expect(chat.messages().length).toBe(1);
+
+      chat.openFromSidebar(12); // already open: reloads without a fade
+      answer.next([]);
+      expect(chat.fading()).toBe(false);
+
+      localStorage.setItem('alice.conversationId', '8');
+      const reopened = create();
+      answer.next([]);
+      expect(reopened.fading()).toBe(false);
+      expect(reopened.conversationId()).toBe(8);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('New chat fades to an empty chat, but not if it is already empty', () => {
+    vi.useFakeTimers();
+    try {
+      fake.storedMessages = [
+        { id: 30, role: 'user', text: 'Hi', createdAt: '2026-11-16T10:00:00Z', imageUrl: null },
+        { id: 31, role: 'dewey', text: 'AT LAST.', createdAt: '2026-11-16T10:00:05Z', imageUrl: null },
+      ];
+      const chat = create();
+      chat.openChat(12);
+      chat.newChatFromSidebar();
+      expect(chat.fading()).toBe(true);
+      expect(chat.messages().length).toBe(2); // still there while it fades out
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.fading()).toBe(false);
+      expect(chat.messages()).toEqual([]);
+      expect(chat.conversationId()).toBeNull();
+      expect(chat.agent()).toBe('dewey'); // still with him
+
+      chat.setTemporary(true);
+      chat.newChatFromSidebar(); // already empty: no fade, but Temporary still goes off
+      expect(chat.fading()).toBe(false);
+      expect(chat.temporary()).toBe(false);
+
+      chat.switchAgent('claude');
+      chat.newChatFromSidebar(); // during the fade to Claude: a new chat with Claude
+      expect(chat.pickedAgent()).toBe('claude');
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.agent()).toBe('claude');
+
+      chat.openFromSidebar(12);
+      chat.newChatFromSidebar(); // during the fade to a saved chat: a new chat, not that one
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.conversationId()).toBeNull();
+      expect(chat.messages()).toEqual([]);
+      expect(chat.agent()).toBe('claude');
+
+      const answer = new Subject<StoredMessage[]>();
+      vi.spyOn(fake, 'getMessages').mockReturnValue(answer);
+      chat.openFromSidebar(12);
+      chat.newChatFromSidebar(); // while a saved chat loads: it must not open afterwards
+      answer.next([]);
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.conversationId()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('The Temporary switch moves right away, and fades to a new chat (on an empty chat too)', () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = TestBed.createComponent(Chat);
+      const chat = fixture.componentInstance;
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      const box = el.querySelector<HTMLInputElement>('.toggle input')!;
+
+      box.click();
+      fixture.detectChanges();
+      expect(box.checked).toBe(true);
+      expect(chat.fading()).toBe(true);
+      expect(el.querySelector('.notice')).toBeNull(); // the note comes with the fade in
+      vi.advanceTimersByTime(FADE_MS);
+      fixture.detectChanges();
+      expect(chat.temporary()).toBe(true);
+      expect(chat.fading()).toBe(false);
+      expect(el.querySelector('.notice')).not.toBeNull();
+
+      box.click(); // off, then on again during the fade: still on
+      box.click();
+      vi.advanceTimersByTime(FADE_MS);
+      fixture.detectChanges();
+      expect(chat.temporary()).toBe(true);
+      expect(box.checked).toBe(true);
+
+      box.click();
+      vi.advanceTimersByTime(FADE_MS);
+      fixture.detectChanges();
+      expect(chat.temporary()).toBe(false);
+
+      // On, but then you open a saved chat instead: the switch goes back to off.
+      box.click();
+      fixture.detectChanges();
+      expect(box.checked).toBe(true);
+      chat.openFromSidebar(12);
+      fixture.detectChanges();
+      expect(box.checked).toBe(false);
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.temporary()).toBe(false);
+      expect(chat.conversationId()).toBe(12);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Temporary and an agent clicked during the same fade both count, in either order', () => {
+    vi.useFakeTimers();
+    try {
+      const chat = create();
+      chat.switchTemporary(true);
+      chat.switchAgent('claude');
+      expect(chat.pickedTemporary()).toBe(true);
+      vi.advanceTimersByTime(FADE_MS);
+      expect([chat.agent(), chat.temporary()]).toEqual(['claude', true]);
+
+      chat.switchAgent('dewey');
+      chat.switchTemporary(false);
+      expect(chat.pickedAgent()).toBe('dewey');
+      vi.advanceTimersByTime(FADE_MS);
+      expect([chat.agent(), chat.temporary()]).toEqual(['dewey', false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('A message sent right after turning Temporary on is never saved', () => {
+    const chat = create();
+    chat.openChat(12); // from a saved chat
+    chat.switchTemporary(true);
+    chat.draft.set('Secret');
+    chat.send(); // still fading out
+    expect(fake.requests[0]).toMatchObject({ message: 'Secret', temporary: true, conversationId: null, history: [] });
+    expect(chat.pickedTemporary()).toBe(true);
+  });
+
+  it('Turning Temporary on while a saved chat loads stops that chat from opening', () => {
+    vi.useFakeTimers();
+    try {
+      const chat = create();
+      const answer = new Subject<StoredMessage[]>();
+      vi.spyOn(fake, 'getMessages').mockReturnValue(answer);
+      chat.openFromSidebar(12);
+      chat.switchTemporary(true);
+      answer.next([]);
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.temporary()).toBe(true);
+      expect(chat.conversationId()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('While a saved chat loads, the last thing you do wins', () => {
+    vi.useFakeTimers();
+    try {
+      const chat = create();
+      const answers: Record<number, Subject<StoredMessage[]>> = { 12: new Subject(), 13: new Subject() };
+      vi.spyOn(fake, 'getMessages').mockImplementation((id) => answers[id!]);
+
+      chat.openFromSidebar(12);
+      chat.openFromSidebar(13); // two chats: the second, even if the first one's messages come later
+      answers[13].next([]);
+      answers[12].next([]);
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.conversationId()).toBe(13);
+
+      chat.openFromSidebar(12);
+      chat.switchAgent('claude'); // a chat, then an agent: the agent
+      answers[12].next([]);
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.agent()).toBe('claude');
+      expect(chat.conversationId()).toBeNull();
+
+      chat.switchAgent('dewey');
+      chat.openFromSidebar(13); // an agent, then a chat that's still loading when the fade ends: the chat
+      vi.advanceTimersByTime(FADE_MS);
+      answers[13].next([]);
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.conversationId()).toBe(13);
+
+      chat.setTemporary(false); // a new chat
+      chat.setAgent('claude');
+      chat.openFromSidebar(12);
+      chat.draft.set('Hi');
+      chat.send(); // a chat still loading, then a message: it goes to the chat on screen, which stays
+      answers[12].next([]);
+      vi.advanceTimersByTime(FADE_MS);
+      expect(fake.requests[0]).toMatchObject({ agent: 'claude', conversationId: null });
+      expect(chat.messages().length).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('A message sent while fading to a saved chat goes to that chat', () => {
+    const chat = create();
+    chat.openFromSidebar(12);
+    expect(chat.fading()).toBe(true);
+    chat.draft.set('Hi');
+    chat.send();
+    expect(chat.fading()).toBe(false);
+    expect(fake.requests[0]).toMatchObject({ conversationId: 12, message: 'Hi' });
+  });
+
+  it('Opening a saved chat during the fade keeps that chat open', () => {
+    vi.useFakeTimers();
+    try {
+      fake.storedMessages = [
+        { id: 30, role: 'user', text: 'Hi', createdAt: '2026-11-16T10:00:00Z', imageUrl: null },
+        { id: 31, role: 'dewey', text: 'AT LAST.', createdAt: '2026-11-16T10:00:05Z', imageUrl: null },
+      ];
+      const chat = create();
+      chat.switchAgent('claude');
+      chat.openFromSidebar(12);
+      expect(chat.pickedAgent()).toBe('alice'); // Claude's button isn't lit anymore
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.agent()).toBe('dewey');
+      expect(chat.messages().length).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('Temporary chats work with all three, and stay on when you switch who you talk to', () => {
@@ -288,8 +585,14 @@ describe('Chat', () => {
   it('D.E.W.E.Y.: "Open chat" on a reminder card opens that chat', () => {
     fake.storedMessages = [{ id: 1, role: 'user', text: 'Add a Clear button', createdAt: '2026-11-16T10:00:00Z', imageUrl: null }];
     const chat = create();
-    chat.openFromCard(114);
-    expect(chat.conversationId()).toBe(114);
+    vi.useFakeTimers();
+    try {
+      chat.openFromCard(114);
+      vi.advanceTimersByTime(FADE_MS); // it fades to that chat
+      expect(chat.conversationId()).toBe(114);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('D.E.W.E.Y.: his button shows how many nightly cards are waiting, and updates after an answer', () => {
@@ -697,14 +1000,88 @@ describe('Chat', () => {
     fake.chatList = [rocksChat, pastaChat];
     localStorage.setItem('alice.conversationId', '7');
     fake.storedMessages = [{ role: 'user', text: 'Hi', createdAt: '2026-11-19T10:00:00Z', imageUrl: null }];
-    const chat = create();
-    expect(chat.conversationId()).toBe(7);
+    vi.useFakeTimers();
+    try {
+      const chat = create();
+      expect(chat.conversationId()).toBe(7);
 
+      chat.deleteChat(7);
+      expect(fake.deleted).toEqual([7]);
+      expect(chat.conversations().map((c) => c.id)).toEqual([8]);
+      expect(localStorage.getItem('alice.conversationId')).toBeNull(); // a reload won't look for it
+      expect(chat.fading()).toBe(true);
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.fading()).toBe(false);
+      expect(chat.conversationId()).toBeNull();
+      expect(chat.messages()).toEqual([]);
+
+      chat.openChat(8);
+      chat.deleteChat(9); // not the open one: nothing happens on screen
+      expect(chat.fading()).toBe(false);
+      expect(chat.conversationId()).toBe(8);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('While a deleted chat fades out: no Regenerate in it, and a new message starts a new chat', () => {
+    fake.storedMessages = [
+      { id: 30, role: 'user', text: 'Hi', createdAt: '2026-11-16T10:00:00Z', imageUrl: null },
+      { id: 31, role: 'dewey', text: 'AT LAST.', createdAt: '2026-11-16T10:00:05Z', imageUrl: null },
+    ];
+    const chat = create();
+    chat.openChat(7);
     chat.deleteChat(7);
-    expect(fake.deleted).toEqual([7]);
-    expect(chat.conversations().map((c) => c.id)).toEqual([8]);
-    expect(chat.conversationId()).toBeNull();
-    expect(chat.messages()).toEqual([]);
+    chat.regenerate(1);
+    expect(fake.requests).toEqual([]);
+
+    chat.draft.set('Hello');
+    chat.send();
+    expect(fake.requests[0]).toMatchObject({ conversationId: null, message: 'Hello', agent: 'dewey', temporary: false });
+    expect(chat.messages().length).toBe(2); // only the new message and its reply
+  });
+
+  it('Deleting the open chat while fading to something else keeps what you picked', () => {
+    vi.useFakeTimers();
+    try {
+      const chat = create();
+      chat.openChat(7);
+      chat.openFromSidebar(8);
+      chat.deleteChat(7);
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.conversationId()).toBe(8);
+      expect(localStorage.getItem('alice.conversationId')).toBe('8');
+
+      chat.switchAgent('claude');
+      chat.switchTemporary(true);
+      chat.deleteChat(8);
+      vi.advanceTimersByTime(FADE_MS);
+      expect([chat.agent(), chat.temporary(), chat.conversationId()]).toEqual(['claude', true, null]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("A chat deleted while it's loading or fading in doesn't come back", () => {
+    vi.useFakeTimers();
+    try {
+      const chat = create();
+      chat.openFromSidebar(12);
+      chat.deleteChat(12); // fading to it
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.conversationId()).toBeNull();
+
+      const answer = new Subject<StoredMessage[]>();
+      vi.spyOn(fake, 'getMessages').mockReturnValue(answer);
+      chat.openFromSidebar(13);
+      chat.deleteChat(13); // still loading
+      answer.next([]);
+      vi.advanceTimersByTime(FADE_MS);
+      expect(chat.conversationId()).toBeNull();
+      expect(localStorage.getItem('alice.conversationId')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("can't switch chats while ALICE is replying", () => {

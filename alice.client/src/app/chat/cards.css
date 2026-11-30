@@ -24,59 +24,6 @@
   overflow-wrap: anywhere;
 }
 
-/* ---- "Claude adds…" card under a reply ---- */
-.second-opinion {
-  margin: 8px 0;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: 12px;
-  background: var(--surface);
-  font-size: 0.9rem;
-}
-
-.second-opinion.disagree {
-  border-left-color: var(--title);
-}
-
-.second-opinion p {
-  margin: 0;
-}
-
-.second-opinion .second-opinion-title {
-  margin-bottom: 4px;
-  font-weight: 600;
-  color: var(--title);
-}
-
-.second-opinion ul {
-  margin: 6px 0 0;
-  padding-left: 18px;
-}
-
-.second-opinion li {
-  margin-bottom: 6px;
-}
-
-.second-opinion small {
-  display: block;
-  color: var(--text-faded);
-}
-
-.second-opinion .severity {
-  margin-right: 6px;
-  padding: 0 6px;
-  border-radius: 6px;
-  background: var(--surface-strong);
-  font-size: 0.75rem;
-  text-transform: uppercase;
-}
-
-.second-opinion .severity.high {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
 /* ---- Claude's work ---- */
 .checklist {
   list-style: none;

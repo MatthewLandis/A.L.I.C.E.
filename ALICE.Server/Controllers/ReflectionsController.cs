@@ -47,7 +47,7 @@ public class ReflectionsController(AliceDbContext db, WeeklyReflection reflectio
         DateOnly weekStart = weekEnd.AddDays(-6);
 
         ReflectionResult? result = await reflection.Preview(weekStart, weekEnd, cancel);
-        ai.LogUsage(ai.EstimateCost(0, 0));
+        ai.LogUsage(ai.EstimateCost());
         if (result is null)
             return NotFound("There are no journal entries that week, so there's nothing to reflect on.");
         return Ok(new ReflectionPreview(weekStart, weekEnd, result.Reflection, result.Change, result.NewSelf, result.Reason));

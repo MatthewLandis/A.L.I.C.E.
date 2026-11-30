@@ -1,4 +1,4 @@
-<!-- The icon on the browser tab: A.L.I.C.E.'s logo (chat/agent-icon.ts). The lines and dots are a bit thicker here,
+<!-- The icon on the browser tab: A.L.I.C.E.'s logo (images/icons/alice.png). The lines and dots are a bit thicker here,
      because a tab shows it at about 16 pixels, and the dark tile keeps it visible on light and dark tabs. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <rect width="32" height="32" rx="7" fill="#15171b" />

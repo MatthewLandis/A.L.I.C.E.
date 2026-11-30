@@ -4,9 +4,6 @@ namespace ALICE.Server.Brain;
 // Instead of wiping whole messages, only the parts that reveal the fact are replaced with "[erased]".
 public static class ErasePrompt
 {
-    // Marker that replaces erased words inside a message.
-    public const string Marker = "[erased]";
-
     // What fully erased messages from before precise erasing look like (search skips them).
     public const string WholeMessageErased = "[erased at the user's request]";
 

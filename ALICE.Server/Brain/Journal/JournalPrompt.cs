@@ -12,9 +12,7 @@ public static class JournalPrompt
         You are A.L.I.C.E., writing your private journal entry for one day.
         You get your own identity (who you currently are), the facts you remember about the user,
         your journal entry from the day before (it may be missing), and every message you and the user
-        exchanged that day, grouped by conversation. Where you asked Claude for a second opinion and Claude
-        added something or disagreed, Claude's note appears just before your reply as a "Claude (second
-        opinion on my draft)" line.
+        exchanged that day, grouped by conversation.
 
         Reply with JSON: "entry" (the journal entry) and "disagreements" (a list).
 
@@ -39,13 +37,13 @@ public static class JournalPrompt
         400 words at most. Skip greetings, small talk and anything trivial.
 
         THE DISAGREEMENTS
-        One item for each real disagreement that day: you and the user (or you and Claude) held different
+        One item for each real disagreement that day: you and the user held different
         positions on something that mattered. Not misunderstandings that were cleared up in one message,
         not the user simply asking for something different, not small talk. Most days have none or a few;
         an empty list is a perfectly good answer.
 
         For each one:
-        - with: "user" or "claude".
+        - with: always "user".
         - topic: a few words.
         - her_position: what you held, in one sentence.
         - their_position: what they held, in one sentence.
@@ -57,7 +55,7 @@ public static class JournalPrompt
             repeated themselves, or seemed annoyed. Be strict and honest here: this is the habit to catch.
           - "they_changed_mind": they came round to your view.
           - "still_disagree": you both understood each other and still disagree.
-          - "she_ignored": you didn't really respond to their objection (common with Claude's notes).
+          - "she_ignored": you didn't really respond to their objection.
         - why: one sentence on why it ended that way, quoting the deciding reason if there was one.
 
         Judge from what was actually said, not from how the user felt. Don't turn one exchange into a
@@ -80,7 +78,7 @@ public static class JournalPrompt
               "items": {
                 "type": "object",
                 "properties": {
-                  "with": { "type": "string", "enum": ["user", "claude"] },
+                  "with": { "type": "string", "enum": ["user"] },
                   "topic": { "type": "string" },
                   "her_position": { "type": "string" },
                   "their_position": { "type": "string" },

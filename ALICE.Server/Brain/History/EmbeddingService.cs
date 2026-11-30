@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using OpenAI.Embeddings;
 using Pgvector;
 using ALICE.Server.Data;
@@ -37,7 +38,7 @@ public class EmbeddingService(IConfiguration config) : IEmbedder
 }
 
 // Runs in the background while the server is up: every few minutes it finds messages that
-// don't have an embedding yet (older messages, or ones where embedding failed) and fills them in.
+// don't have an embedding yet (new ones, erased ones, or ones where embedding failed) and fills them in.
 public class EmbeddingBackfill(IServiceScopeFactory scopes, IEmbedder embedder, ILogger<EmbeddingBackfill> logger)
     : BackgroundService
 {
@@ -87,11 +88,20 @@ public class EmbeddingBackfill(IServiceScopeFactory scopes, IEmbedder embedder, 
             if (batch.Count == 0)
                 break;
 
-            List<Vector> vectors = await embedder.Embed(batch.Select(m => m.Text).ToList());
+            List<string> texts = batch.Select(m => m.Text).ToList();
+            List<Vector> vectors = await embedder.Embed(texts);
             for (int i = 0; i < batch.Count; i++)
+            {
+                // Meanwhile, the message may have been deleted, or its words erased or edited. Then this embedding
+                // is about the old words, so it isn't saved (a changed message gets a new one on the next round).
+                var entry = db.Entry(batch[i]);
+                await entry.ReloadAsync(stoppingToken);
+                if (entry.State == EntityState.Detached || batch[i].Text != texts[i])
+                    continue;
                 batch[i].Embedding = vectors[i];
-            await db.SaveChangesAsync(stoppingToken);
-            total += batch.Count;
+                await db.SaveChangesAsync(stoppingToken);
+                total++;
+            }
         }
         return total;
     }

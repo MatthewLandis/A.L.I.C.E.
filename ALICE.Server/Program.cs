@@ -9,7 +9,6 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 
 builder.Services.AddControllers();
-builder.Services.AddOpenApi();
 
 // ALICE's brain: OpenAI's Responses API. The model name is passed with each request.
 _ = builder.Configuration["OpenAI:Model"]
@@ -19,19 +18,24 @@ builder.Services.AddSingleton(sp =>
     var config = sp.GetRequiredService<IConfiguration>();
     var apiKey = config["OpenAI:ApiKey"] ??
     throw new InvalidOperationException("OpenAI:ApiKey is not set");
-    // Images can take a while to make, so allow up to 3 minutes per OpenAI call (default is 100 seconds).
+    // Journals and reflections can take a while, so allow up to 3 minutes per OpenAI call (default is 100 seconds).
     return new ResponsesClient(
         new ApiKeyCredential(apiKey),
         new ResponsesClientOptions { NetworkTimeout = TimeSpan.FromMinutes(3) });
 });
 
-// ALICE's own model, run by Ollama on this computer (Services/OllamaChat.cs). When "Ollama:Enabled" is true,
-// her chat replies come from it; OpenAI still does summaries, the journal, memory clean-up and embeddings.
+// ALICE's own model, run by Ollama on this computer (Services/OllamaChat.cs), writes her chat replies.
+// OpenAI still does summaries, the journal, reflections, memory clean-up, erasing, embeddings, web search and images.
 var ollamaSettings = new OllamaSettings();
 builder.Configuration.GetSection("Ollama").Bind(ollamaSettings);
 builder.Services.AddSingleton(ollamaSettings);
 // A long first reply includes loading her into the GPU, so allow 5 minutes.
 builder.Services.AddHttpClient<OllamaChat>(http => http.Timeout = TimeSpan.FromMinutes(5));
+
+// Web search and images for her own model: paid OpenAI tools, with monthly limits (Services/PaidToolSession.cs).
+builder.Services.AddSingleton<IOpenAITools, OpenAITools>();
+builder.Services.AddSingleton<IPaidToolUsage, PaidToolUsage>();
+builder.Services.AddScoped<PaidToolChooser>();   // decides when to use them
 
 // DEWEY, ALICE's organizer: his own chats, on his own model in Ollama (Brain/Dewey/).
 var deweySettings = new DeweySettings();
@@ -79,25 +83,14 @@ builder.Services.AddSingleton<ClaudeAgentClient>();
 builder.Services.AddSingleton<ApprovalBroker>();
 builder.Services.AddHostedService<AgentWorkerHost>();
 
-// Claude's second opinion (consult_claude): calls the Claude API directly, with the same model
-// as the coding agent. Turned off (IsAvailable = false) when there's no Anthropic API key.
-var criticSettings = new CriticSettings();
-builder.Configuration.GetSection("Critic").Bind(criticSettings);
-builder.Services.AddSingleton(criticSettings);
-builder.Services.AddSingleton<IClaudeCritic>(sp =>
-{
-    string? key = sp.GetRequiredService<IConfiguration>()["Anthropic:ApiKey"];
-    var client = string.IsNullOrWhiteSpace(key) ? null : new Anthropic.AnthropicClient { ApiKey = key };
-    return new ClaudeCritic(client, agentSettings, criticSettings, sp.GetRequiredService<ILogger<ClaudeCritic>>());
-});
-// ALICE's identity: Brain/Identity/core.md (yours, fixed) + self.md (hers, evolving), joined by her callosum
-// and re-read when they change.
+// ALICE's identity: Brain/Identity/core.md (yours, fixed) + self.md (hers, evolving),
+// joined by her callosum and re-read when they change.
 // SelfModel is how self.md gets changed, keeping every version. Also her read-only view of her own project.
-builder.Services.AddSingleton(new Callosum(
-    Path.Combine(builder.Environment.ContentRootPath, "Brain", "Identity")));
+string identityFolder = Path.Combine(builder.Environment.ContentRootPath, "Brain", "Identity");
+builder.Services.AddSingleton(new Callosum(identityFolder));
 builder.Services.AddScoped(sp => new SelfModel(
     sp.GetRequiredService<AliceDbContext>(),
-    sp.GetRequiredService<Callosum>().SelfPath,
+    identityFolder,
     sp.GetRequiredService<ILogger<SelfModel>>()));
 builder.Services.AddSingleton(new SelfFiles(Path.Combine(builder.Environment.ContentRootPath, "..")));
 
@@ -141,15 +134,7 @@ using (var scope = app.Services.CreateScope())
 app.UseDefaultFiles();
 app.MapStaticAssets();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-}
-
 app.UseHttpsRedirection();
-
-app.UseAuthorization();
 
 app.MapControllers();
 

@@ -1,9 +1,3 @@
-export interface ChatResponse {
-  conversationId: number | null; // null for temporary chats
-  reply: string;
-  imageUrl: string | null; // set when ALICE created an image
-}
-
 // Who a chat is with: ALICE, DEWEY (her organizer, on his own model), or Claude directly (the coding agent).
 export type Agent = 'alice' | 'dewey' | 'claude';
 
@@ -19,7 +13,6 @@ export interface ChatMessage {
   work?: WorkItem[];           // everything Claude showed while working, in order (see agent-work.ts)
   checklist?: ChecklistItem[]; // Claude's plan: ✔ completed, ◌ in_progress, ○ pending
   undo?: UndoState;            // set when Claude changed files: the Undo button under the reply
-  secondOpinion?: SecondOpinion; // Claude's "Claude adds…" card (when Claude added something or disagreed)
   tools?: ToolUse[];           // every tool ALICE used for this reply, in order (the tool trace)
   findings?: Finding[];        // D.E.W.E.Y.'s inspection cards (🧹 Inspect)
 }
@@ -61,21 +54,6 @@ export interface ToolUse {
   tool: string;
   label: string;
   detail?: string | null;
-}
-
-// One thing Claude flagged in ALICE's answer.
-export interface SecondOpinionPoint {
-  claim: string;
-  issue: string;
-  severity: 'high' | 'medium' | 'low';
-  howToCheck: string;
-}
-
-// The "Claude adds…" card under a reply.
-export interface SecondOpinion {
-  verdict: 'adds' | 'disagree';
-  note: string;
-  points: SecondOpinionPoint[];
 }
 
 // One file a Claude task changed (what Undo would put back).
@@ -172,7 +150,6 @@ export type AgentEvent =
   | { type: 'approval_done'; id: string; approved: boolean; allFile?: boolean; feedback?: string }
   | { type: 'undo_available'; id: string; files: UndoFile[] } // Claude changed files: Undo is possible
   | { type: 'undone'; id: string }                            // saved after you clicked Undo
-  | ({ type: 'second_opinion' } & SecondOpinion)              // Claude added something to ALICE's answer, or disagreed
   | ({ type: 'tool_use' } & ToolUse)                          // ALICE used a tool (web search, memory, files…)
   | ({ type: 'finding' } & Finding);                          // D.E.W.E.Y.'s inspection found something
 

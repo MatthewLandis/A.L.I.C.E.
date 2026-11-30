@@ -14,35 +14,36 @@
     }
     <!-- Picking someone else starts a new chat with them. -->
     <div class="agent-picker" role="group" aria-label="Talk to">
-      <button type="button" [attr.aria-pressed]="agent() === 'alice'" [disabled]="sending()" (click)="setAgent('alice')">
-        <app-agent-icon agent="alice" /><span class="name">A.L.I.C.E.</span>
+      <button type="button" [attr.aria-pressed]="pickedAgent() === 'alice'" [disabled]="sending()" (click)="switchAgent('alice')">
+        <img src="/images/icons/alice.png" alt="" /><span class="name">A.L.I.C.E.</span>
       </button>
       <span class="divider" aria-hidden="true"></span>
-      <button type="button" [attr.aria-pressed]="agent() === 'claude'" [disabled]="sending()" (click)="setAgent('claude')">
-        <app-agent-icon agent="claude" /><span>Claude</span>
+      <button type="button" [attr.aria-pressed]="pickedAgent() === 'claude'" [disabled]="sending()" (click)="switchAgent('claude')">
+        <img src="/images/icons/claude.png" alt="" /><span>Claude</span>
       </button>
       <span class="divider" aria-hidden="true"></span>
       <!-- The number: cards in his nightly report still waiting for you (the "🧹 Daily inspection" chat). -->
-      <button type="button" [attr.aria-pressed]="agent() === 'dewey'" [disabled]="sending()" (click)="setAgent('dewey')"
+      <button type="button" [attr.aria-pressed]="pickedAgent() === 'dewey'" [disabled]="sending()" (click)="switchAgent('dewey')"
               [title]="deweyWaiting() ? deweyWaiting() + ' card(s) waiting in his Daily inspection chat' : ''">
-        <app-agent-icon agent="dewey" /><span class="name">D.E.W.E.Y.</span>
+        <img src="/images/icons/dewey.png" alt="" /><span class="name">D.E.W.E.Y.</span>
         @if (deweyWaiting()) { <span class="waiting">{{ deweyWaiting() }}</span> }
       </button>
     </div>
     <!-- Temporary chat: nothing is saved. Works with all three; switching who you talk to keeps it on. -->
     <label class="toggle" title="Temporary chat: nothing is saved">
       <span>Temporary</span>
-      <app-icon name="temporary" /><!-- phones: instead of the word (see chat.css) -->
-      <input type="checkbox" aria-label="Temporary chat" [checked]="temporary()"
-             (change)="setTemporary($any($event.target).checked)" />
+      <i class="bx bx-ghost" aria-hidden="true"></i><!-- phones: instead of the word (see chat.css) -->
+      <input type="checkbox" aria-label="Temporary chat" [checked]="pickedTemporary()"
+             (change)="switchTemporary($any($event.target).checked)" />
     </label>
   </header>
 
   <!-- stage: everything under the top bar (the picture, the messages and the message box).
        class "start" = an empty chat: greeting and message box on the left, the picture on the right.
        Once you're chatting: messages in the middle, the message box at the bottom, the picture faint behind them.
-       It's the same HTML both times (only chat.css differs), so the message box keeps your cursor. -->
-  <div class="stage" [class.start]="messages().length === 0">
+       It's the same HTML both times (only chat.css differs), so the message box keeps your cursor.
+       class "fading" = you're switching agents or Temporary, opening or deleting a chat, or starting a new one: it all fades out, then the new one fades in. -->
+  <div class="stage" [class.start]="messages().length === 0" [class.fading]="fading()">
   <!-- This agent's picture (see .art in chat.css). It doesn't scroll; the messages scroll over it. -->
   <div [class]="'art ' + agent()" aria-hidden="true"></div>
   <!-- The message list scrolls; column-reverse keeps the newest message in view. -->
@@ -185,7 +186,7 @@
           @if (f.command && f.state === 'open') {
           <!-- Disk cards: D.E.W.E.Y. never deletes files. You run these yourself (PowerShell), then click Done. -->
           <pre class="finding-command">{{ f.command }}</pre>
-          <button type="button" (click)="copyCommand(f)"><app-icon name="copy" /> {{ copiedCommand() === f.id ? 'Copied ✓' : 'Copy commands' }}</button>
+          <button type="button" (click)="copyCommand(f)"><i class="bx bx-copy" aria-hidden="true"></i> {{ copiedCommand() === f.id ? 'Copied ✓' : 'Copy commands' }}</button>
           }
           @if (f.state === 'open') {
           @let busy = f.working || sending();
@@ -233,31 +234,6 @@
           }
         </div>
         }
-        <!-- Claude's second opinion: shown when Claude added something to A.L.I.C.E.'s answer or disagreed.
-             It arrives before A.L.I.C.E. writes her answer, so it waits until she has finished: Claude adds to her reply. -->
-        @if (msg.secondOpinion && !(sending() && $last)) {
-        @let op = msg.secondOpinion;
-        <aside class="second-opinion" [class.disagree]="op.verdict === 'disagree'">
-          <p class="second-opinion-title">{{ op.verdict === 'disagree' ? 'Claude disagrees' : 'Claude adds' }}</p>
-          <p>{{ op.note }}</p>
-          @if (op.points.length) {
-          <details>
-            <summary>Details ({{ op.points.length }})</summary>
-            <ul>
-              @for (p of op.points; track $index) {
-              <li>
-                <span class="severity {{ p.severity }}">{{ p.severity }}</span>
-                <strong>{{ p.claim }}</strong>: {{ p.issue }}
-                @if (p.howToCheck) {
-                <small>How to check: {{ p.howToCheck }}</small>
-                }
-              </li>
-              }
-            </ul>
-          </details>
-          }
-        </aside>
-        }
         <!-- Undo Claude's file changes from this reply (only once Claude has finished). After undoing,
              the button goes away and a "↩ …undone…" line at the end of the reply says what happened. -->
         @if (msg.undo && msg.undo.state !== 'done' && !(sending() && $last)) {
@@ -265,7 +241,7 @@
           @switch (msg.undo.state) {
           @case ('available') {
           <button type="button" (click)="askUndo($index)">
-            <app-icon name="undo" /> Undo Claude's changes ({{ msg.undo.files.length }} file{{ msg.undo.files.length === 1 ? '' : 's' }})
+            <i class="bx bx-undo" aria-hidden="true"></i> Undo Claude's changes ({{ msg.undo.files.length }} file{{ msg.undo.files.length === 1 ? '' : 's' }})
           </button>
           }
           @case ('confirm') {
@@ -310,9 +286,9 @@
         <div class="message-actions">
           <!-- Copy and Regenerate once she has finished (Regenerate only on her newest reply). -->
           @if (msg.text && !(sending() && $last)) {
-          <button type="button" (click)="copyReply($index)" title="Copy this reply"><app-icon name="copy" /> {{ copied() === $index ? 'Copied ✓' : 'Copy' }}</button>
+          <button type="button" (click)="copyReply($index)" title="Copy this reply"><i class="bx bx-copy" aria-hidden="true"></i> {{ copied() === $index ? 'Copied ✓' : 'Copy' }}</button>
           @if ($last && canAnswerAgain($index - 1)) {
-          <button type="button" (click)="regenerate($index)" title="Answer again"><app-icon name="redo" /> Regenerate</button>
+          <button type="button" (click)="regenerate($index)" title="Answer again"><i class="bx bx-refresh" aria-hidden="true"></i> Regenerate</button>
           }
           }
           <!-- Her voice (stage 2 training): 👍 only on her own model's replies; ✏️ on any saved reply without tools. -->
@@ -320,12 +296,12 @@
           @if (msg.ownModel) {
           <button type="button" [class.marked]="msg.voice?.kind === 'approved'" [attr.aria-pressed]="msg.voice?.kind === 'approved'"
                   (click)="toggleApprove($index)" title="Sounds like her: she learns from this reply in her voice training">
-            <app-icon name="like" /> {{ msg.voice?.kind === 'approved' ? 'Sounds like her ✓' : 'Sounds like her' }}
+            <i class="bx bx-like" aria-hidden="true"></i> {{ msg.voice?.kind === 'approved' ? 'Sounds like her ✓' : 'Sounds like her' }}
           </button>
           }
           <button type="button" [class.marked]="msg.voice?.kind === 'rewritten'" (click)="startRewrite($index)"
                   title="Write how she should have said it: she learns from your version">
-            <app-icon name="pencil" /> {{ msg.voice?.kind === 'rewritten' ? 'Rewritten ✓' : 'Rewrite' }}
+            <i class="bx bx-pencil" aria-hidden="true"></i> {{ msg.voice?.kind === 'rewritten' ? 'Rewritten ✓' : 'Rewrite' }}
           </button>
           }
           <small class="time">{{ msg.time | date: 'shortTime' }}</small>
@@ -340,7 +316,7 @@
           @if (file.contentType.startsWith('image/')) {
           <button type="button" class="image-button" (click)="viewImage(file.url, file.name)" title="View full size"><img class="thumb" [src]="file.url" [alt]="file.name" /></button>
           } @else {
-          <a class="file-chip" [href]="file.url" [attr.download]="file.name"><app-icon name="file" /> {{ file.name }}</a>
+          <a class="file-chip" [href]="file.url" [attr.download]="file.name"><i class="bx bx-file" aria-hidden="true"></i> {{ file.name }}</a>
           }
           }
         </div>
@@ -370,7 +346,7 @@
         }
         <div class="message-actions">
           @if (canAnswerAgain($index)) {
-          <button type="button" (click)="startEdit($index)" title="Edit and send again"><app-icon name="pencil" /> Edit</button>
+          <button type="button" (click)="startEdit($index)" title="Edit and send again"><i class="bx bx-pencil" aria-hidden="true"></i> Edit</button>
           }
           <small class="time">{{ msg.time | date: 'shortTime' }}</small>
         </div>
@@ -391,7 +367,7 @@
       @if (file.contentType.startsWith('image/')) {
       <img class="thumb" [src]="file.dataUrl" [alt]="file.name" />
       } @else {
-      <span class="file-chip"><app-icon name="file" /> {{ file.name }}</span>
+      <span class="file-chip"><i class="bx bx-file" aria-hidden="true"></i> {{ file.name }}</span>
       }
       <button type="button" class="remove" (click)="removeAttachment($index)" [attr.aria-label]="'Remove ' + file.name">×</button>
     </div>

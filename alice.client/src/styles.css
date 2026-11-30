@@ -190,3 +190,13 @@ a {
   margin-top: 1em;
   font-size: 1.05em;
 }
+
+/* Boxicons: a bit bigger than the text next to them, in the same color.
+   Find more at v2.boxicons.com (this is version 2.1.4). Just decoration, so add aria-hidden="true";
+   a button with only an icon also needs an aria-label.
+     <i class="bx bx-copy" aria-hidden="true"></i> */
+.bx {
+  flex: none;
+  font-size: 1.25em;
+  vertical-align: middle;
+}

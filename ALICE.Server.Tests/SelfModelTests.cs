@@ -14,7 +14,7 @@ public class SelfModelTests : IDisposable
     public SelfModelTests() => Directory.CreateDirectory(folder);
     public void Dispose() => Directory.Delete(folder, recursive: true);
 
-    private SelfModel Self(AliceDbContext db) => new(db, SelfPath, NullLogger<SelfModel>.Instance);
+    private SelfModel Self(AliceDbContext db) => new(db, folder, NullLogger<SelfModel>.Instance);
 
     [Fact]
     public async Task Sync_saves_the_starting_file_once_as_the_seed()

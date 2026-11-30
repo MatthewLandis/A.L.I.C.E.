@@ -1,7 +1,5 @@
 import { Component, ElementRef, computed, inject, input, output, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router'; // the Memory and Journal links, and which one is open
-import { AgentIcon } from './agent-icon';
-import { Icon } from './icon';
 import { ConversationInfo } from '../interfaces/interfaces';
 
 // The list of past chats on the left: her name, New chat, search, each chat with Rename and Delete,
@@ -11,7 +9,7 @@ import { ConversationInfo } from '../interfaces/interfaces';
 //   <app-sidebar [chats]="conversations()" [currentId]="conversationId()" (open)="openChat($event)" … />
 @Component({
   selector: 'app-sidebar',
-  imports: [RouterLink, RouterLinkActive, AgentIcon, Icon],
+  imports: [RouterLink, RouterLinkActive],
   templateUrl: './sidebar.html',
   styleUrl: './sidebar.css',
 })

@@ -68,6 +68,12 @@ header::after {
   cursor: pointer;
 }
 
+.agent-picker img {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
 .agent-picker .name {
   letter-spacing: 0.12em;
 }
@@ -126,7 +132,7 @@ header::after {
 }
 
 /* Only on phones, where there's no room for the word. */
-.toggle app-icon {
+.toggle .bx {
   display: none;
 }
 
@@ -165,10 +171,19 @@ header::after {
 /* ---- The stage, once you're chatting ---- */
 .stage {
   position: relative;
+  isolation: isolate; /* keeps the mindscape (z-index: -1) in front of the page's background */
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0; /* lets the messages scroll inside instead of stretching the page */
+  transition: opacity 0.2s ease; /* each half of the fade; keep it the same as FADE_MS in chat.ts */
+}
+
+/* Switching agents or Temporary, opening or deleting a chat, or New chat: fades out with this class, and
+   back in when it's taken off (see fadeTo in chat.ts). */
+.stage.fading {
+  opacity: 0;
+  pointer-events: none; /* no clicking what's on its way out */
 }
 
 /* The picture: centered and faint enough that the text stays easy to read. Never catches clicks. */
@@ -303,6 +318,20 @@ header::after {
   margin: auto;
   opacity: 1;
   filter: drop-shadow(0 0 22px rgb(255 255 255 / 0.22)); /* a glow that follows its outline */
+}
+
+/* The mindscape: the castle behind the greeting, only on the start screen. It stays inside the left column,
+   so it never overlaps the agent's picture, and the mask fades it out near its edges. */
+.stage.start::before {
+  content: "";
+  position: absolute;
+  grid-area: 1 / 1 / -1 / 2;
+  inset: 0;
+  z-index: -1;
+  background: url('/images/mindscape.webp') center / auto 120% no-repeat;
+  mask-image: radial-gradient(closest-side, black 60%, transparent);
+  opacity: 0.15; /* how faint it is: 0 = invisible, 1 = solid */
+  pointer-events: none;
 }
 
 /* The light on the "floor" below it. */
@@ -744,6 +773,11 @@ form button.attach:hover {
     inset-inline: 25%;
   }
 
+  /* The picture is in the first row now, so the mindscape fills the rows below it. */
+  .stage.start::before {
+    grid-area: 2 / 1 / -1 / -1;
+  }
+
   /* Never cut the greeting off: if it doesn't fit, the whole start screen scrolls (see .stage.start above). */
   .start .messages {
     grid-area: 2 / 1;
@@ -777,7 +811,7 @@ form button.attach:hover {
     gap: 0;
   }
 
-  .agent-picker app-agent-icon {
+  .agent-picker img {
     display: none;
   }
 
@@ -826,7 +860,7 @@ form button.attach:hover {
     border: 0;
   }
 
-  .toggle app-icon {
+  .toggle .bx {
     display: block;
     color: var(--text-faded);
   }

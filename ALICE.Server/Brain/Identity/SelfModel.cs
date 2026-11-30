@@ -3,8 +3,10 @@ using ALICE.Server.Data;
 
 namespace ALICE.Server.Brain;
 
-public class SelfModel(AliceDbContext db, string selfPath, ILogger<SelfModel> logger)
+public class SelfModel(AliceDbContext db, string identityFolder, ILogger<SelfModel> logger)
 {
+    private readonly string selfPath = Path.Combine(identityFolder, "self.md");
+
     // A personality, not a novel: it's sent with every message, so it costs tokens every time.
     public const int MaxChars = 6_000;
     public const int MaxReasonChars = 1_000;

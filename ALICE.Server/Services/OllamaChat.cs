@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using OpenAI.Responses;
@@ -6,15 +5,12 @@ using OpenAI.Responses;
 namespace ALICE.Server.Services;
 
 // Settings for ALICE's own model (appsettings.json, "Ollama").
-// - Enabled: true = her chat replies come from her own model in Ollama instead of OpenAI.
-//   OpenAI still does the background work for now (summaries, journal, memory clean-up, embeddings).
 // - SendIdentity: true = she gets core.md + self.md, as she was trained since stage 2 v4 (prepare_stage2.py frames
 //   every example this way). false = the short TrainedSystemPrompt that stage 1 and v1-v3 were trained with.
 // - ContextTokens: how much conversation Ollama keeps in view. Above ContextWindow.MaxContextTokens (24k)
 //   so old messages are folded into the summary before Ollama would silently cut them off.
 public class OllamaSettings
 {
-    public bool Enabled { get; set; }
     public string Url { get; set; } = "http://127.0.0.1:11434";
     public string Model { get; set; } = "alice:stage1";
     public bool SendIdentity { get; set; }
@@ -29,7 +25,6 @@ public record OllamaModel(string Name, long Size, string Digest);
 // Everything stays on this computer. Ollama adds no instructions of its own: her Modelfile has none.
 public partial class OllamaChat(HttpClient http, OllamaSettings settings)
 {
-    public bool Enabled => settings.Enabled;
     public string Model => settings.Model;
     public bool SendIdentity => settings.SendIdentity;
 
@@ -155,18 +150,22 @@ public partial class OllamaChat(HttpClient http, OllamaSettings settings)
     }
 
     // One short answer that must match `schema` (Ollama's "format": it can't write anything else), from
-    // `model`. Not streamed. Used for D.E.W.E.Y.'s yes/no question about two facts.
+    // `model`. Not streamed. Used for D.E.W.E.Y.'s yes/no question about two facts, and to choose A.L.I.C.E.'s
+    // paid tools. contextTokens: for a model that's also chatting, pass its usual size, or Ollama loads it again.
+    // maxTokens: the longest answer (null = no limit).
     public async Task<JsonNode?> AskJson(string model, string system, string user, JsonObject schema,
-        CancellationToken cancel = default)
+        CancellationToken cancel = default, int contextTokens = 2048, int? maxTokens = null)
     {
         var body = new JsonObject
         {
             ["model"] = model,
             ["messages"] = new JsonArray(Message("system", system), Message("user", user)),
             ["stream"] = false,
-            ["format"] = schema,
-            ["options"] = new JsonObject { ["num_ctx"] = 2048, ["temperature"] = 0 },
+            ["format"] = schema.DeepClone(),   // a copy: a JsonObject can only be part of one request
+            ["options"] = new JsonObject { ["num_ctx"] = contextTokens, ["temperature"] = 0 },
         };
+        if (maxTokens is int max)
+            body["options"]!["num_predict"] = max;
         using var response = await http.PostAsync(settings.Url.TrimEnd('/') + "/api/chat",
             new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), cancel);
         response.EnsureSuccessStatusCode();

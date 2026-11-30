@@ -49,6 +49,7 @@ public class DeweyNightly(AliceDbContext db, DeweyInspector inspector, TimeZoneI
             Text = Greeting(findings.Count, local),
             Model = "dewey:nightly",
             CostUsd = 0,
+            CreatedAt = nowUtc,
             AgentLog = JsonSerializer.Serialize(findings.Select(f => JsonSerializer.SerializeToElement(f, Json)), Json),
         };
         db.Messages.Add(report);
