@@ -49,7 +49,7 @@ public class JournalController(AliceDbContext db, DailyJournal journal, OpenAISe
             return BadRequest("That day isn't over yet; A.L.I.C.E. writes about a day once it's finished.");
 
         JournalEntry? entry = await journal.Write(day, replace: true, cancel);
-        ai.LogUsage(ai.EstimateCost(0, 0));
+        ai.LogUsage(ai.EstimateCost());
         if (entry is null)
             return NotFound("There are no messages from you on that day, so there's nothing to write about.");
         var found = await db.Disagreements.Where(d => d.Day == day).OrderBy(d => d.Id).ToListAsync(cancel);

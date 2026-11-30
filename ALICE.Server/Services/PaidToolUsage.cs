@@ -22,7 +22,7 @@ public class PaidToolUsage(IServiceScopeFactory scopes, IConfiguration config) :
 
     public async Task<int?> Start(string tool)
     {
-        int max = config.GetValue<int>(tool == Prompts.PaidTools.SearchName ? "OpenAI:Search:MaxPerMonth" : "OpenAI:Images:MaxPerMonth");
+        int max = config.GetValue<int>(tool == Prompts.WebSearchTools.Name ? "OpenAI:Search:MaxPerMonth" : "OpenAI:Images:MaxPerMonth");
         await gate.WaitAsync();
         try
         {

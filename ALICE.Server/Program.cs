@@ -18,15 +18,14 @@ builder.Services.AddSingleton(sp =>
     var config = sp.GetRequiredService<IConfiguration>();
     var apiKey = config["OpenAI:ApiKey"] ??
     throw new InvalidOperationException("OpenAI:ApiKey is not set");
-    // Images can take a while to make, so allow up to 3 minutes per OpenAI call (default is 100 seconds).
+    // Journals and reflections can take a while, so allow up to 3 minutes per OpenAI call (default is 100 seconds).
     return new ResponsesClient(
         new ApiKeyCredential(apiKey),
         new ResponsesClientOptions { NetworkTimeout = TimeSpan.FromMinutes(3) });
 });
 
-// ALICE's own model, run by Ollama on this computer (Services/OllamaChat.cs). When "Ollama:Enabled" is true,
-// her chat replies come from it; OpenAI still does summaries, the journal, memory clean-up, embeddings,
-// web search and images.
+// ALICE's own model, run by Ollama on this computer (Services/OllamaChat.cs), writes her chat replies.
+// OpenAI still does summaries, the journal, reflections, memory clean-up, erasing, embeddings, web search and images.
 var ollamaSettings = new OllamaSettings();
 builder.Configuration.GetSection("Ollama").Bind(ollamaSettings);
 builder.Services.AddSingleton(ollamaSettings);

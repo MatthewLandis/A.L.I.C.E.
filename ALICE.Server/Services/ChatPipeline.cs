@@ -52,9 +52,8 @@ public class ChatPipeline(
     private const int MaxTemporaryHistory = 20;
 
     // Her instructions: core.md + self.md plus her tool rules (see Brain/Identity/Callosum.cs).
-    // They don't change between requests (no facts or summary in them), so OpenAI can cache them.
-    // Her own model only hears about the tools it really has.
-    private string Instructions => callosum.Build(ownModel.Enabled ? ToolRules.OwnModel : ToolRules.OpenAI);
+    // They don't change between requests: facts and summaries are sent separately.
+    private string Instructions => callosum.Build();
 
     private const string TemporaryNote = """
         This is a TEMPORARY chat: nothing in it will be saved, and you cannot save, update, or forget facts here.
@@ -63,21 +62,18 @@ public class ChatPipeline(
 
     // Filled in while ALICE answers.
     private Image? newImage;
-    private int webSearches;
     private int? contextTokens;
     private List<HistoryItem> chatSoFar = [];   // your messages and hers, for choosing a paid tool (PaidToolChooser.cs)
-    private PaidToolSession? paidTools;   // web search and images for her own model (null when OpenAI writes her reply)
-    private int ownInputTokens, ownOutputTokens;   // her own model's tokens (free, but shown like OpenAI's)
+    private PaidToolSession? paidTools;   // her web searches and images (null until she starts answering)
+    private int ownInputTokens, ownOutputTokens;   // her own model's tokens (free)
     private List<int> visibleIds = [];
 
     // Set by Handle: where live events go, and the "user left" signal (stops Claude too).
     private Func<object, Task>? onEvent;
-    private Conversation? currentConversation;   // the chat being answered (null in temporary chats)
     private readonly System.Text.StringBuilder streamedText = new();   // ALICE's words so far (for Stop)
     private bool stopped;                        // true after you pressed Stop
     private CancellationToken cancel;
-    private decimal claudeCost;   // what Claude tasks cost during this message (from the Agent SDK's estimate)
-    private readonly List<JsonElement> agentLog = [];   // everything Claude showed, saved on the reply
+    private readonly List<JsonElement> agentLog = [];   // cards, tools used and Claude's progress, saved on the reply
 
     // onDelta: receives each piece of ALICE's reply text (streaming).
     // onEvent: receives other live events for the chat, like Claude's progress and approval cards.
@@ -121,7 +117,6 @@ public class ChatPipeline(
         // Only one message per conversation at a time (a second tab waits here).
         using (await locks.Acquire(conversation!.Id))
         {
-            currentConversation = conversation;   // ask_claude reads/saves this chat's Claude session
             // 2. Save the user's message, unless this is a retry.
             Message userMessage;
             if (earlier is not null)
@@ -149,7 +144,8 @@ public class ChatPipeline(
                 };
                 db.Messages.Add(userMessage);
                 await db.SaveChangesAsync();
-                SaveForClaude(uploads);   // copies Claude can open (see UploadsFolder)
+                if (conversation.Agent == Conversation.Claude)
+                    SaveForClaude(uploads);   // copies Claude can open (see UploadsFolder)
             }
 
             // A chat with DEWEY: he answers instead, and none of ALICE's steps below run.
@@ -206,11 +202,10 @@ public class ChatPipeline(
                 else
                     input.Add(UserItem(m.Text,
                         files.Where(f => f.MessageId == m.Id).ToList(),
-                        olderFiles.Where(f => f.MessageId == m.Id).ToList(),
-                        canUseClaude: true));
+                        olderFiles.Where(f => f.MessageId == m.Id).ToList()));
             }
 
-            // 5. Ask OpenAI. Tools run along the way.
+            // 5. Ask her own model. Tools run along the way.
             string reply = await AskAliceOrStopped(Instructions, input, memoryTools: true, onDelta);
 
             // 6. If she saved or changed facts that overlap others, tidy them (carefully).
@@ -218,10 +213,9 @@ public class ChatPipeline(
                 await memory.RunCleanupIfNeeded();   // (skipped after Stop: no more AI calls)
 
             // 7. Save memory notes, then her reply with its image, token usage and cost.
-            // (What her own model's web searches and images cost is in PaidToolUses instead.)
-            decimal? cost = ai.EstimateCost(webSearches, newImage is null || ownModel.Enabled ? 0 : 1);
-            if (claudeCost > 0)
-                cost = (cost ?? 0) + claudeCost;   // Claude's cost is always known; OpenAI's needs prices set
+            // The cost is OpenAI's background work (like summaries and clean-up): her own model is free, and what
+            // her web searches and images cost is in PaidToolUses instead.
+            decimal? cost = ai.EstimateCost();
             foreach (string note in memory.Notes)
                 db.Messages.Add(new Message { ConversationId = conversation.Id, Role = "memory", Text = "[memory] " + note });
             var aliceMessage = new Message
@@ -229,7 +223,7 @@ public class ChatPipeline(
                 ConversationId = conversation.Id,
                 Role = "alice",
                 Text = reply,
-                Model = ModelName,
+                Model = OwnModelPrefix + ownModel.Model,
                 Image = newImage,
                 InputTokens = ai.InputTokens + ownInputTokens,
                 CachedTokens = ai.CachedTokens,
@@ -246,7 +240,7 @@ public class ChatPipeline(
             // (EmbeddingBackfill makes both messages findable by meaning within about 5 minutes, so you don't
             // wait for it here. Keyword search finds them right away.)
             string? imageUrl = newImage is null ? null : $"/api/images/{newImage.Id}";
-            return new ChatResponse(conversation.Id, reply, imageUrl, userMessage.Id, aliceMessage.Id, ownModel.Enabled);
+            return new ChatResponse(conversation.Id, reply, imageUrl, userMessage.Id, aliceMessage.Id, OwnModel: true);
         }
     }
 
@@ -286,10 +280,9 @@ public class ChatPipeline(
         return new ChatResponse(conversation.Id, reply.Text, null, userMessage.Id, deweyMessage.Id, OwnModel: false);
     }
 
-    // A chat with Claude directly (no ALICE in between): your message goes to the coding agent as a task,
-    // continuing this chat's Claude session, so Claude remembers the conversation. Its progress, plan and
-    // approval cards stream into the reply exactly as when ALICE asks it, and every edit and command still
-    // needs your OK. There's no "Let Claude work?" card first: you typed the task yourself, here.
+    // A chat with Claude: your message goes to the coding agent as a task, continuing this chat's Claude
+    // session, so Claude remembers the conversation. Its progress and approval cards stream into the reply,
+    // and every edit and command still needs your OK.
     // Saved with Role "claude", so ALICE's journal, search and training never see it.
     private async Task<ChatResponse> AnswerAsClaude(Conversation conversation, Message userMessage,
         Func<string, Task>? onDelta)
@@ -382,27 +375,43 @@ public class ChatPipeline(
         return string.Join("\n", files.Prepend(userMessage.Text).Where(t => t.Length > 0));
     }
 
-    // Which model wrote her reply, saved on it: "ollama:alice:stage1" (her own) or "openai:…".
+    // Which model wrote a reply, saved on it: "ollama:alice:stage2" (her own). Old replies may say "openai:…".
     public const string OwnModelPrefix = "ollama:";
-    private string ModelName => ownModel.Enabled ? OwnModelPrefix + ownModel.Model : "openai:" + ai.Model;
 
     // The example exchanges from self.md, sent as a short practice conversation right after her reference data,
-    // so the real conversation starts with her voice already set (see VoiceExample.cs).
+    // so the real conversation starts with her voice already set (see PracticeExamples).
     // They are never saved and the journal never sees them.
     public const string VoiceExamplesNote =
         "Before the real conversation: a few practice exchanges that show your voice. They never happened; " +
         "don't mention or refer to them. The real conversation starts after them.";
 
+    // The section of self.md (or dewey.md) the examples come from.
+    public const string ExamplesHeading = "## How you sound";
+
+    // The examples in that section, as (what the user says, the reply) pairs.
+    public static List<(string User, string Reply)> PracticeExamples(string text, string speaker = "ALICE")
+    {
+        string[] parts = text.ReplaceLineEndings("\n").Split(ExamplesHeading, 2);
+        if (parts.Length < 2)
+            return [];
+
+        return parts[1].Split("\n## ")[0].Split("\nUser:").Skip(1)
+            .Select(example => example.Split($"\n{speaker}:", 2))
+            .Where(lines => lines.Length == 2)
+            .Select(lines => (lines[0].Trim(), lines[1].Trim()))
+            .ToList();
+    }
+
     private void AddVoiceExamples(List<ResponseItem> input)
     {
-        var examples = VoiceExample.Parse(callosum.Self);
-        if (examples.Count == 0 || (ownModel.Enabled && !ownModel.SendIdentity))   // her own model: voice from training only
+        var examples = PracticeExamples(callosum.Self);
+        if (examples.Count == 0 || !ownModel.SendIdentity)   // SendIdentity off: voice from training only
             return;
         input.Add(ResponseItem.CreateUserMessageItem(VoiceExamplesNote));
-        foreach (VoiceExample e in examples)
+        foreach (var (user, reply) in examples)
         {
-            input.Add(ResponseItem.CreateUserMessageItem(e.User));
-            input.Add(ResponseItem.CreateAssistantMessageItem(e.Alice));
+            input.Add(ResponseItem.CreateUserMessageItem(user));
+            input.Add(ResponseItem.CreateAssistantMessageItem(reply));
         }
     }
 
@@ -428,11 +437,9 @@ public class ChatPipeline(
             else
                 input.Add(ResponseItem.CreateUserMessageItem(item.Text));
         }
-        input.Add(UserItem(request.Message, uploads, [], canUseClaude: false));   // attachments: this message only, never saved
+        input.Add(UserItem(request.Message, uploads, []));   // attachments: this message only, never saved
 
         string reply = await AskAliceOrStopped(Instructions + "\n\n" + TemporaryNote, input, memoryTools: false, onDelta);
-        decimal? cost = ai.EstimateCost(webSearches, newImage is null || ownModel.Enabled ? 0 : 1);
-        ai.LogUsage(claudeCost > 0 ? (cost ?? 0) + claudeCost : cost);
 
         // The image isn't stored, so it's sent back inside the URL itself (a "data:" URL).
         string? imageUrl = newImage is null ? null
@@ -440,112 +447,8 @@ public class ChatPipeline(
         return new ChatResponse(null, reply, imageUrl);
     }
 
-    private async Task<string> AskAlice(string instructions, List<ResponseItem> input, bool memoryTools, Func<string, Task>? onDelta)
-    {
-        if (ownModel.Enabled)
-            return await AskOwnModel(instructions, input, memoryTools, onDelta);
-
-        CreateResponseOptions options = new()
-        {
-            Instructions = instructions,
-
-            // The Responses API lets her think AND use tools together.
-            ReasoningOptions = new() { ReasoningEffortLevel = ResponseReasoningEffortLevel.Medium },
-
-            // OpenAI keeps no conversation state for us (OpenAIService sets that), so ask for her
-            // (encrypted) reasoning back to hand it to her again during a tool round.
-            IncludedProperties = { IncludedResponseProperty.ReasoningEncryptedContent },
-        };
-        // Her tools (defined in Prompts/, and Brain/ for memory and history).
-        // Run by OpenAI:
-        options.Tools.Add(WebSearchTools.Tool);
-        options.Tools.Add(ImageTools.Tool);
-        // Run by our server (see RunTool). Temporary chats can't change stored data,
-        // so they only get search_history.
-        options.Tools.Add(HistoryTools.SearchDefinition);
-        options.Tools.Add(SelfFileTools.Definition);   // read-only, so every chat may use it
-        if (memoryTools)
-        {
-            options.Tools.Add(MemoryTools.Definition);
-            options.Tools.Add(MemoryTools.UpdateDefinition);
-            options.Tools.Add(MemoryTools.ForgetDefinition);
-            options.Tools.Add(HistoryTools.EraseDefinition);
-            // Claude needs the live chat (to show approval cards), so only when streaming.
-            if (onEvent is not null)
-                options.Tools.Add(ClaudeTools.Definition);
-        }
-        foreach (var item in input)
-            options.InputItems.Add(item);
-
-        // ALICE may call tools, then reply. Stop after a few rounds just in case.
-        for (int round = 0; round < 6; round++)
-        {
-            ResponseResult response = onDelta is null
-                ? await ai.RespondAsync(options, cancel)
-                : await ai.RespondStreamingAsync(options, text =>
-                {
-                    streamedText.Append(text);   // kept in case you press Stop
-                    return onDelta(text);
-                }, cancel);
-
-            // The first call's input size = how big the conversation really is (used for folding next time).
-            contextTokens ??= response.Usage?.InputTokenCount;
-
-            // Web searches cost extra, so count and log them.
-            int searches = response.OutputItems.OfType<WebSearchCallResponseItem>().Count();
-            if (searches > 0)
-            {
-                webSearches += searches;
-                logger.LogInformation("ALICE searched the web {Count} time(s).", searches);
-                for (int i = 0; i < searches; i++)
-                    await Trace(ToolTrace.WebSearch());
-            }
-
-            // Did she create an image? Keep it; it's saved to Postgres together with her reply.
-            foreach (var image in response.OutputItems.OfType<ImageGenerationCallResponseItem>())
-            {
-                if (image.ImageResultBytes is not null)
-                {
-                    newImage = new Image { Data = image.ImageResultBytes.ToArray(), ContentType = ImageTools.ContentType };
-                    logger.LogInformation("ALICE created an image ({Size:N0} bytes).", newImage.Data.Length);
-                    await Trace(ToolTrace.Image());
-                }
-            }
-
-            var calls = response.OutputItems.OfType<FunctionCallResponseItem>().ToList();
-            if (calls.Count == 0)
-            {
-                // After making an image, she sometimes replies with no words at all.
-                string text = response.GetOutputText();
-                if (string.IsNullOrWhiteSpace(text))
-                {
-                    text = newImage is not null ? "Here's your image." : "Sorry, I didn't come up with a reply. Could you try again?";
-                    if (onDelta is not null) await onDelta(text);
-                }
-                return text;
-            }
-
-            // She wants to use a tool. Give back everything she produced (reasoning + tool calls),
-            // run each call, and add its result, matched by CallId.
-            foreach (var item in response.OutputItems)
-                options.InputItems.Add(item);
-
-            foreach (var call in calls)
-            {
-                string result = await RunTool(call.FunctionName, call.FunctionArguments, memoryTools);
-                logger.LogInformation("Tool {Tool} → {Result}", call.FunctionName, result.Split('\n')[0]);
-                options.InputItems.Add(ResponseItem.CreateFunctionCallOutputItem(call.CallId, result));
-                await Trace(ToolTrace.Describe(call.FunctionName, call.FunctionArguments));
-            }
-        }
-
-        string stuck = "Sorry, I got stuck thinking about that. Could you try again?";
-        if (onDelta is not null) await onDelta(stuck);
-        return stuck;
-    }
-
-    // Her own model (Ollama, see OllamaChat.cs): the same conversation and the same server-run tools, minus what
-    // she wasn't trained on yet (Claude's tools).
+    // Her own model (Ollama, see OllamaChat.cs). Our server runs the tools she calls (see RunTool).
+    // Temporary chats can't change stored data, so there she can only search past chats and read her files.
     // Web search and images: she doesn't call those herself. PaidToolChooser picks one (or none) first, our server
     // asks OpenAI (PaidToolSession.cs), and she answers with the result in front of her.
     // Her identity is the short prompt she was trained with, unless Ollama:SendIdentity is on.
@@ -647,7 +550,7 @@ public class ChatPipeline(
     }
 
     // A small model can get a tool's arguments wrong (a missing field, text where a number goes).
-    // OpenAI's strict mode prevents that; here she gets the problem back as the tool result and can try again.
+    // She gets the problem back as the tool result and can try again.
     private async Task<string> RunToolSafely(string name, BinaryData arguments, bool normalChat)
     {
         try { return await RunTool(name, arguments, normalChat); }
@@ -710,7 +613,7 @@ public class ChatPipeline(
 
     // Runs one of OUR tools (the "function calling" ones in MemoryTools.cs and HistoryTools.cs).
     // Only these can run; anything else is refused, whatever the model asks for.
-    // Web search and image generation never come here: OpenAI runs those itself, or (her own model) PaidToolSession.
+    // Web search and image generation never come here: PaidToolSession handles those.
     private async Task<string> RunTool(string name, BinaryData arguments, bool normalChat)
     {
         if (normalChat && await ConfirmDestructive(name, arguments) is string refused)
@@ -730,79 +633,15 @@ public class ChatPipeline(
             (HistoryTools.EraseName, true) => await memory.EraseHistory(arguments),
             // her own project files (read-only, see Services/SelfFiles.cs)
             (SelfFileTools.Name, _) => selfFiles.Run(arguments),
-            // coding (Claude, see Services/ClaudeAgent.cs)
-            (ClaudeTools.Name, true) => await AskClaude(arguments),
             _ => $"Unknown tool: {name}",
         };
 
-    // ask_claude: you approve the task, then Claude works on ALICE's code while its progress and
-    // approval cards (every edit and command) appear live in the chat. Its report goes back to ALICE.
-    private async Task<string> AskClaude(BinaryData arguments)
-    {
-        using JsonDocument json = JsonDocument.Parse(arguments);
-        string task = (json.RootElement.GetProperty("task").GetString() ?? "").Trim();
-        // Continue this chat's previous Claude task unless ALICE asked for a fresh start.
-        bool newSession = json.RootElement.GetProperty("new_session").GetBoolean();
-        // Plan first: Claude shows a plan to approve before it changes anything (older calls may not send it).
-        bool planFirst = json.RootElement.TryGetProperty("plan_first", out var pf) && pf.GetBoolean();
-        string? resume = newSession ? null : currentConversation?.ClaudeSessionId;
-        if (task.Length == 0)
-            return "No task was given.";
-        if (onEvent is null)
-            return "Claude can only be used in the live (streaming) chat.";
-        if (!await claude.IsRunning())
-            return "Claude's worker isn't running right now (the server log says why). Tell the user.";
-
-        // 1. Nothing happens until you approve the task itself. A web page or a stored message can't
-        //    start Claude on its own: only your click on this card can.
-        var (id, answer) = approvals.Ask(cancel);
-        await ShowAndRecord(JsonSerializer.SerializeToElement(new { type = "approval", id, title = "Let Claude work on A.L.I.C.E.'s code?", detail = task }, WebJson));
-        bool approved = await answer;
-        await ShowAndRecord(JsonSerializer.SerializeToElement(new { type = "approval_done", id, approved }, WebJson));
-        if (!approved)
-            return "The user declined to start this Claude task. Nothing was changed.";
-
-        // 2. Claude works. Its progress lines and approval cards are passed straight to the chat.
-        try
-        {
-            // What the user typed on plan cards ("Suggest changes"). ALICE doesn't see the cards, so she's told,
-            // or she'd think the changes Claude made from it were unrequested.
-            var planFeedback = new List<string>();
-            Task ShowAndNotePlanFeedback(JsonElement e)
-            {
-                if (e.GetProperty("type").GetString() == "approval_done"
-                    && e.TryGetProperty("feedback", out var f) && f.ValueKind == JsonValueKind.String)
-                    planFeedback.Add(f.GetString()!);
-                return ShowAndRecord(e);
-            }
-
-            AgentResult result = await claude.RunTask(task, resume, planFirst, ShowAndNotePlanFeedback, cancel);
-            claudeCost += result.CostUsd;
-            if (currentConversation is not null && result.SessionId is not null)
-                currentConversation.ClaudeSessionId = result.SessionId;   // saved with the reply, for next time
-            logger.LogInformation("Claude finished in {Turns} turn(s), about ${Cost:0.00}.", result.Turns, result.CostUsd);
-
-            string report = result.Report.Length > 12_000 ? result.Report[..12_000] + "\n…(report cut short)" : result.Report;
-            string plans = planFeedback.Count == 0 ? "" :
-                "While planning, the user asked Claude to change its plan (these changes WERE requested by the user):\n" +
-                string.Join("\n", planFeedback.Select(f => "- " + f)) + "\n";
-            return $"Claude finished{(result.IsError ? " with a problem" : "")} after {result.Turns} step(s), costing about ${result.CostUsd:0.00}.\n" +
-                   plans +
-                   $"Claude's report (show it to the user, including code exactly as written):\n{report}";
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Claude task failed.");
-            return $"Claude's task failed: {ex.Message}";
-        }
-    }
-
     // ---------- attachments ----------
 
-    // Messages from the newest this-many that send their attached files to OpenAI (older ones: names only).
+    // Only the newest this-many messages include their attached files (older ones: names only).
     private const int AttachmentsSentForLast = 6;
 
-    // Where copies of your attachments are saved so Claude can open them (inside the ALICE folder, not in git).
+    // Where copies of attachments from Claude chats are saved so Claude can open them (inside the ALICE folder, not in git).
     public const string UploadsFolder = ".alice-uploads";
 
     private string UploadPath(Attachment a) => Path.Combine(UploadsFolder, $"{a.Id}-{AttachmentRules.SafeFileName(a.FileName)}");
@@ -824,7 +663,7 @@ public class ChatPipeline(
         return problem is null ? decoded : throw new AttachmentRejectedException(problem);
     }
 
-    // Writes copies to <ALICE>/.alice-uploads/ so ALICE can point Claude at them ("make it look like this").
+    // Writes copies to <ALICE>/.alice-uploads/ so Claude can open them ("make it look like this").
     private void SaveForClaude(List<Attachment> uploads)
     {
         if (uploads.Count == 0) return;
@@ -834,9 +673,9 @@ public class ChatPipeline(
             File.WriteAllBytes(Path.Combine(Workspace, UploadPath(a)), a.Data);
     }
 
-    // One of your messages as OpenAI input: the text, plus each attachment the way ALICE can read it.
-    // files = sent in full; mentioned = older attachments, named only.
-    private ResponseItem UserItem(string text, List<Attachment> files, List<Attachment> mentioned, bool canUseClaude)
+    // One of your messages with its attachments. Her model only reads text files: OllamaChat.FromResponseItems
+    // turns pictures and PDFs into a short note. files = included; mentioned = older attachments, named only.
+    private static ResponseItem UserItem(string text, List<Attachment> files, List<Attachment> mentioned)
     {
         if (files.Count == 0 && mentioned.Count == 0)
             return ResponseItem.CreateUserMessageItem(text);
@@ -845,9 +684,7 @@ public class ChatPipeline(
         var notes = new List<string>();
         foreach (Attachment a in files)
         {
-            notes.Add(canUseClaude && a.Id > 0
-                ? $"[Attached: {a.FileName} — saved for Claude at {UploadPath(a).Replace('\\', '/')}]"
-                : $"[Attached: {a.FileName}]");
+            notes.Add($"[Attached: {a.FileName}]");
             switch (AttachmentRules.KindOf(a.FileName, a.ContentType))
             {
                 case AttachmentKind.Image:
@@ -863,7 +700,7 @@ public class ChatPipeline(
             }
         }
         foreach (Attachment a in mentioned)
-            notes.Add($"[Earlier attachment: {a.FileName} (no longer shown){(canUseClaude ? $"; saved for Claude at {UploadPath(a).Replace('\\', '/')}" : "")}]");
+            notes.Add($"[Earlier attachment: {a.FileName} (no longer shown)]");
 
         parts.Insert(0, ResponseContentPart.CreateInputTextPart(string.Join("\n", notes) + (text.Length > 0 ? "\n\n" + text : "")));
         return ResponseItem.CreateUserMessageItem(parts);
@@ -873,13 +710,13 @@ public class ChatPipeline(
     private string Workspace => Path.GetFullPath(Path.Combine(env.ContentRootPath, ".."));
 
     // Asks ALICE; if you press Stop (the browser closes the connection), everything in progress is
-    // cancelled — OpenAI's request and any Claude task — and the reply becomes what was written so far.
+    // cancelled, and the reply becomes what was written so far.
     private async Task<string> AskAliceOrStopped(string instructions, List<ResponseItem> input, bool memoryTools,
         Func<string, Task>? onDelta)
     {
         try
         {
-            string reply = await AskAlice(instructions, input, memoryTools, onDelta);
+            string reply = await AskOwnModel(instructions, input, memoryTools, onDelta);
             return paidTools?.AddSources(reply) ?? reply;   // links to what her web searches used
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)

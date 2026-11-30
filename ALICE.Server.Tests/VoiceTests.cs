@@ -38,7 +38,7 @@ public class VoiceTests
         string folder = Directory.CreateTempSubdirectory("alice-identity-").FullName;
         File.WriteAllText(Path.Combine(folder, "core.md"), "You are A.L.I.C.E.");
         File.WriteAllText(Path.Combine(folder, "self.md"),
-            "You are dry.\n\n" + VoiceExample.Heading + "\n\nUser: what's 2+2?\nALICE: Four. Obviously.\n");
+            "You are dry.\n\n" + ChatPipeline.ExamplesHeading + "\n\nUser: what's 2+2?\nALICE: Four. Obviously.\n");
         return new Callosum(folder);
     }
 
@@ -49,7 +49,7 @@ public class VoiceTests
         VoicePrompt prompt = api.Prompt();
         Assert.StartsWith("You are A.L.I.C.E.", prompt.System);
         Assert.Contains("Four. Obviously.", prompt.System);   // self.md, with its examples
-        Assert.EndsWith(Callosum.CallosumRule + "\n\n" + ToolRules.OwnModel, prompt.System);
+        Assert.EndsWith(Callosum.CallosumRule + "\n\n" + ToolRules.OpenAITools + "\n\n" + ToolRules.OwnModel, prompt.System);
         Assert.Equal(ChatPipeline.VoiceExamplesNote, prompt.ExamplesNote);
         Assert.Equal([new VoicePromptExample("what's 2+2?", "Four. Obviously.")], prompt.Examples);
     }

@@ -1,26 +1,18 @@
-using OpenAI.Responses;
-
 namespace ALICE.Server.Prompts;
 
-// OpenAI's built-in image generation. Like web search, OpenAI runs it:
-// ALICE decides to make an image, and the picture comes back inside the response as bytes.
-// Our server saves those bytes in Postgres (the Images table) and gives Angular a link to it.
+// Image generation: PaidToolChooser decides when to use it, and our server asks OpenAI.
 public static class ImageTools
 {
-    public static readonly ImageGenerationTool Tool = new()
-    {
-        Quality = ImageGenerationToolQuality.Medium,          // Low / Medium / High: higher costs more
-        OutputFileFormat = ImageGenerationToolOutputFileFormat.Webp, // much smaller than PNG, looks the same
-        OutputCompressionFactor = 85,                          // 0-100: lower = smaller file, less detail
-    };
+    public const string Name = "create_image";
 
-    // Tells the browser what kind of file the bytes are.
+    // Tells the browser what kind of file her images are.
     public const string ContentType = "image/webp";
 
-    // Added to ALICE's instructions.
+    // The second half of ToolRules.OpenAITools, right after WebSearchTools.Rules: the last rule covers web search too.
     public const string Rules = """
-        You can create images. Only do it when the user asks for an image, picture, drawing, or similar,
-        because each image costs money. The image is shown to the user right under your reply,
-        so just say briefly what you made; do not include links or markdown image tags.
+        - With a create_image result: just say briefly what was made. If it failed, say so.
+        - Without a result after their message, nothing was searched or made: never say or imply it was. Don't guess
+          at current facts (today's news, prices, scores, latest versions); say you don't know, and that they can
+          ask you to look it up.
         """;
 }

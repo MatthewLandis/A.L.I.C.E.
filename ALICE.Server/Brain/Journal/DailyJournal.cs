@@ -184,7 +184,7 @@ public class JournalJob(IServiceScopeFactory scopes, ILogger<JournalJob> logger)
                     if (written > 0 || reflected)
                     {
                         var ai = scope.ServiceProvider.GetRequiredService<OpenAIService>();
-                        ai.LogUsage(ai.EstimateCost(0, 0));
+                        ai.LogUsage(ai.EstimateCost());
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)

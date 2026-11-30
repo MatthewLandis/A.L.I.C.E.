@@ -94,14 +94,14 @@ public class DeweyChat(AliceDbContext db, OllamaChat ollama, DeweySettings setti
             OllamaChat.Message("system", WithoutExamples(persona) + "\n\n" + Rules),
             OllamaChat.Message("user", await Facts()),
         };
-        var examples = VoiceExample.Parse(persona, speaker: "DEWEY", max: settings.MaxExamples);
+        var examples = ChatPipeline.PracticeExamples(persona, speaker: "DEWEY").Take(settings.MaxExamples).ToList();
         if (examples.Count > 0)
         {
             messages.Add(OllamaChat.Message("user", ChatPipeline.VoiceExamplesNote));
-            foreach (VoiceExample e in examples)
+            foreach (var (user, example) in examples)
             {
-                messages.Add(OllamaChat.Message("user", e.User));
-                messages.Add(OllamaChat.Message("assistant", e.Alice));
+                messages.Add(OllamaChat.Message("user", user));
+                messages.Add(OllamaChat.Message("assistant", example));
             }
         }
 
@@ -161,7 +161,7 @@ public class DeweyChat(AliceDbContext db, OllamaChat ollama, DeweySettings setti
     // dewey.md up to its "## How you sound" section (those examples are sent separately).
     public static string WithoutExamples(string persona)
     {
-        int at = persona.IndexOf(VoiceExample.Heading, StringComparison.OrdinalIgnoreCase);
+        int at = persona.IndexOf(ChatPipeline.ExamplesHeading, StringComparison.OrdinalIgnoreCase);
         return (at < 0 ? persona : persona[..at]).Trim();
     }
 

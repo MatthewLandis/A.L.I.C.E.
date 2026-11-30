@@ -20,8 +20,7 @@ public class ToolTraceTests
     [InlineData("update_memory", """{"id":3,"fact":"User's bank PIN is 1234"}""")]
     [InlineData("search_history", """{"query":"bank PIN"}""")]
     [InlineData("erase_history", """{"text":"bank PIN 1234"}""")]
-    [InlineData("ask_claude", """{"task":"store the PIN 1234","new_session":true,"plan_first":false}""")]
-    public void Never_repeats_facts_search_words_or_tasks(string tool, string arguments)
+    public void Never_repeats_facts_or_search_words(string tool, string arguments)
     {
         var use = ToolTrace.Describe(tool, Test.Args(arguments));
         Assert.DoesNotContain("1234", use.Detail ?? "");

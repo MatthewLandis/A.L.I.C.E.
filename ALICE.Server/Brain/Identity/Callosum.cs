@@ -22,11 +22,11 @@ public class Callosum(string identityFolder)
     public string Identity => Join(Core, Self, CallosumRule);
 
     // Her full instructions: identity + tool rules.
-    public string Build(string toolRules) => Join(Identity, toolRules);
+    public string Build() => Join(Identity, ToolRules.OpenAITools, ToolRules.OwnModel);
 
     // Gets a file's text, without extra space at the start or end.
     private string Read(string file) => File.ReadAllText(Path.Combine(identityFolder, file)).Trim();
 
     // Joins text with a blank line between each part.
-    private static string Join(params string[] parts) => string.Join("\n\n", parts);
+    public static string Join(params string[] parts) => string.Join("\n\n", parts);
 }

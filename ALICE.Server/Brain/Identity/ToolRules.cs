@@ -4,17 +4,14 @@ namespace ALICE.Server.Brain;
 
 public static class ToolRules
 {
-    public static readonly string OpenAI = string.Join("\n\n",
-        ReferenceData.Rules,
-        MemoryTools.Rules,
+    // OpenAI tools.
+    public static readonly string OpenAITools = Callosum.Join(
         WebSearchTools.Rules,
-        ImageTools.Rules,
-        ClaudeTools.Rules,
-        SelfFileTools.Rules);
+        ImageTools.Rules);
 
-    public static readonly string OwnModel = string.Join("\n\n",
+    // A.L.I.C.E.S. own tools.
+    public static readonly string OwnModel = Callosum.Join(
         ReferenceData.Rules,
         MemoryTools.Rules,
-        PaidTools.Rules,
         SelfFileTools.Rules);
 }

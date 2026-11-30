@@ -396,13 +396,12 @@ public class OpenAIToolsTests
     [Fact]
     public void Her_own_model_hears_about_the_right_tools()
     {
-        string rules = ToolRules.OwnModel;
-        Assert.Contains(MemoryTools.Rules, rules);
-        Assert.Contains(PaidTools.Rules, rules);
-        Assert.Contains(SelfFileTools.Rules, rules);
-        Assert.DoesNotContain(ClaudeTools.Rules, rules);
+        // Two separate lists. Callosum.Build sends her both (see CallosumTests).
+        Assert.Equal(WebSearchTools.Rules + "\n\n" + ImageTools.Rules, ToolRules.OpenAITools);
+        Assert.Equal(string.Join("\n\n", ReferenceData.Rules, MemoryTools.Rules, SelfFileTools.Rules), ToolRules.OwnModel);
+        Assert.DoesNotContain("ask_claude", ToolRules.OpenAITools + ToolRules.OwnModel);
         // She can't call the paid tools herself: only PaidToolChooser starts them.
-        Assert.DoesNotContain(VoiceTraining.ToolDefinitions(), t => PaidTools.IsPaidTool(t.FunctionName));
+        Assert.DoesNotContain(VoiceTraining.ToolDefinitions(), t => t.FunctionName is WebSearchTools.Name or ImageTools.Name);
     }
 
     [Fact]

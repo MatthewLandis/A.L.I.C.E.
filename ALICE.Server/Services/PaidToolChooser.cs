@@ -5,7 +5,7 @@ using ALICE.Server.Prompts;
 
 namespace ALICE.Server.Services;
 
-// A paid tool to run before she answers: PaidTools.SearchName or ImageName, and its arguments.
+// A paid tool to run before she answers: WebSearchTools.Name or ImageTools.Name, and its arguments.
 public record PaidToolChoice(string Tool, BinaryData Arguments);
 
 // Decides, before her own model answers, whether your message needs a web search or an image.
@@ -94,9 +94,9 @@ public partial class PaidToolChooser(OllamaChat ollama, OllamaSettings settings,
             (action, text) = ("self_image", "");
         return action switch
         {
-            "search" when text.Length > 0 => new(PaidTools.SearchName, Arguments("query", text)),
-            "image" when text.Length > 0 => new(PaidTools.ImageName, Arguments("prompt", text)),
-            "self_image" => new(PaidTools.ImageName,
+            "search" when text.Length > 0 => new(WebSearchTools.Name, Arguments("query", text)),
+            "image" when text.Length > 0 => new(ImageTools.Name, Arguments("prompt", text)),
+            "self_image" => new(ImageTools.Name,
                 Arguments("prompt", text.Length == 0 ? Appearance : $"{Appearance} The image should show it like this: {text}")),
             _ => null,
         };

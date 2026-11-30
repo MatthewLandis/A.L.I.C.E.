@@ -26,7 +26,7 @@ public class PaidToolSession(IOpenAITools openAI, IPaidToolUsage usage, ILogger 
     public byte[]? Image { get; private set; }   // the image she made in this reply
 
     // Why one of her other tools can't run now, or null if it can.
-    public string? Refusal(string toolName) => usedWeb && !PaidTools.IsPaidTool(toolName)
+    public string? Refusal(string toolName) => usedWeb && toolName is not (WebSearchTools.Name or ImageTools.Name)
         ? "This tool is off for the rest of this reply, because you searched the web. Nothing was done. " +
           "If the user wanted this, tell them it wasn't done and to ask again in a new message."
         : null;
@@ -35,7 +35,7 @@ public class PaidToolSession(IOpenAITools openAI, IPaidToolUsage usage, ILogger 
     public string AddSources(string reply) => WebSources.AddTo(reply, sources);
 
     public Task<PaidToolResult> Run(string name, BinaryData arguments, CancellationToken cancel) =>
-        name == PaidTools.SearchName ? Search(arguments, cancel) : CreateImage(arguments, cancel);
+        name == WebSearchTools.Name ? Search(arguments, cancel) : CreateImage(arguments, cancel);
 
     private async Task<PaidToolResult> Search(BinaryData arguments, CancellationToken cancel)
     {
@@ -45,7 +45,7 @@ public class PaidToolSession(IOpenAITools openAI, IPaidToolUsage usage, ILogger 
         if (searches >= MaxSearches)
             return new("You've reached the search limit for this reply. Answer with what you have.", false);
         searches++;
-        var (id, refused) = await Start(PaidTools.SearchName, cancel);
+        var (id, refused) = await Start(WebSearchTools.Name, cancel);
         if (refused is not null)
             return new(refused, false);
 
@@ -71,7 +71,7 @@ public class PaidToolSession(IOpenAITools openAI, IPaidToolUsage usage, ILogger 
         if (images >= MaxImages)
             return new("Only one image can be made per reply. Tell the user to ask again for another.", false);
         images++;
-        var (id, refused) = await Start(PaidTools.ImageName, cancel);
+        var (id, refused) = await Start(ImageTools.Name, cancel);
         if (refused is not null)
             return new(refused, false);
 

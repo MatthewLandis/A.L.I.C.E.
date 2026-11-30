@@ -117,7 +117,7 @@ public class SelfFilesTests : IDisposable
     }
 }
 
-// The callosum joins core.md, self.md, the callosum rule and her tool rules (last) into her instructions.
+// The callosum joins core.md, self.md, the callosum rule, the OpenAI tool rules and her own (last) into her instructions.
 public class CallosumTests : IDisposable
 {
     private readonly string brain = Path.Combine(Path.GetTempPath(), "alice-brain-" + Guid.NewGuid().ToString("N"));
@@ -135,10 +135,8 @@ public class CallosumTests : IDisposable
         Write("core.md", "You are ALICE. Be honest.");
         Write("self.md", "I like rocks.");
 
-        string Expected(string toolRules) =>
-            "You are ALICE. Be honest.\n\nI like rocks.\n\n" + Callosum.CallosumRule + "\n\n" + toolRules;
-        Assert.Equal(Expected(ToolRules.OpenAI), Instructions().Build(ToolRules.OpenAI));
-        Assert.Equal(Expected(ToolRules.OwnModel), Instructions().Build(ToolRules.OwnModel));
+        Assert.Equal("You are ALICE. Be honest.\n\nI like rocks.\n\n" + Callosum.CallosumRule + "\n\n" + ToolRules.OpenAITools + "\n\n" + ToolRules.OwnModel,
+            Instructions().Build());
     }
 
     [Fact]
@@ -149,7 +147,7 @@ public class CallosumTests : IDisposable
         // Extra blank lines are fine here.
         Assert.StartsWith("Core only.", Instructions().Identity);
         Assert.EndsWith(Callosum.CallosumRule, Instructions().Identity);
-        Assert.EndsWith(Callosum.CallosumRule + "\n\n" + ToolRules.OpenAI, Instructions().Build(ToolRules.OpenAI));
+        Assert.EndsWith(Callosum.CallosumRule + "\n\n" + ToolRules.OpenAITools + "\n\n" + ToolRules.OwnModel, Instructions().Build());
     }
 
     [Fact]
@@ -184,7 +182,7 @@ public class CallosumTests : IDisposable
     public void A_missing_file_is_an_error_instead_of_leaving_part_of_her_out()
     {
         Write("core.md", "Core.");
-        Assert.Throws<FileNotFoundException>(() => Instructions().Build(ToolRules.OwnModel));   // no self.md
+        Assert.Throws<FileNotFoundException>(() => Instructions().Build());   // no self.md
         Assert.Throws<FileNotFoundException>(() => Instructions().Self);
     }
 
@@ -194,13 +192,13 @@ public class CallosumTests : IDisposable
         Write("core.md", "Core one.");
         Write("self.md", "Self one.");
         var instructions = Instructions();
-        Assert.Contains("Self one.", instructions.Build(ToolRules.OpenAI));
+        Assert.Contains("Self one.", instructions.Build());
 
         Write("self.md", "Self two.");
-        Assert.Contains("Self two.", instructions.Build(ToolRules.OpenAI));
+        Assert.Contains("Self two.", instructions.Build());
 
         Write("core.md", "Core two.");
-        Assert.StartsWith("Core two.", instructions.Build(ToolRules.OpenAI));
+        Assert.StartsWith("Core two.", instructions.Build());
     }
 
     [Fact]
@@ -210,7 +208,7 @@ public class CallosumTests : IDisposable
         Write("self.md", "Self.");
         // Extra blank lines are fine here.
         Assert.Equal("Self.\n\n" + Callosum.CallosumRule, Instructions().Identity.Trim());
-        Assert.Equal("Self.\n\n" + Callosum.CallosumRule + "\n\n" + ToolRules.OpenAI, Instructions().Build(ToolRules.OpenAI).Trim());
+        Assert.Equal("Self.\n\n" + Callosum.CallosumRule + "\n\n" + ToolRules.OpenAITools + "\n\n" + ToolRules.OwnModel, Instructions().Build().Trim());
         Assert.Equal("", Instructions().Core);
     }
 
@@ -221,7 +219,7 @@ public class CallosumTests : IDisposable
         Assert.Contains("honesty over approval", core, StringComparison.OrdinalIgnoreCase);
         // How she explains herself lives with the tool, which is part of her instructions on every message.
         Assert.Contains("instead of answering", SelfFileTools.Rules);
-        Assert.Contains(SelfFileTools.Rules, ToolRules.OpenAI);
+        Assert.Contains(SelfFileTools.Rules, ToolRules.OwnModel);
     }
 
     [Fact]
@@ -248,25 +246,25 @@ public class CallosumTests : IDisposable
             ALICE: no
             """;
 
-        var examples = VoiceExample.Parse(text);
+        var examples = ChatPipeline.PracticeExamples(text);
 
         Assert.Equal(2, examples.Count);
-        Assert.Equal(new VoiceExample("what's 2 + 2?", "Four. Even the stones knew that."), examples[0]);
-        Assert.Equal("Tomorrow: the most crowded city in history.\nWhat's the smallest piece you could do tonight?", examples[1].Alice);
+        Assert.Equal(("what's 2 + 2?", "Four. Even the stones knew that."), examples[0]);
+        Assert.Equal("Tomorrow: the most crowded city in history.\nWhat's the smallest piece you could do tonight?", examples[1].Reply);
     }
 
     [Fact]
     public void No_examples_section_means_no_examples()
     {
-        Assert.Empty(VoiceExample.Parse("Just a personality."));
-        Assert.Empty(VoiceExample.Parse(null));
+        Assert.Empty(ChatPipeline.PracticeExamples("Just a personality."));
+        Assert.Empty(ChatPipeline.PracticeExamples(""));
     }
 
     [Fact]
     public void The_real_self_md_examples_are_picked_up()
     {
         Write("self.md", File.ReadAllText(Path.Combine(FindRepo(), "ALICE.Server", "Brain", "Identity", "self.md")));
-        Assert.InRange(VoiceExample.Parse(Instructions().Self).Count, 2, VoiceExample.Max);
+        Assert.True(ChatPipeline.PracticeExamples(Instructions().Self).Count >= 2);
     }
 
     [Fact]
@@ -274,10 +272,10 @@ public class CallosumTests : IDisposable
     {
         Write("self.md", "## How you sound\n\nUser: hi\nALICE: One.");
         var instructions = Instructions();
-        Assert.Equal("One.", VoiceExample.Parse(instructions.Self).Single().Alice);
+        Assert.Equal("One.", ChatPipeline.PracticeExamples(instructions.Self).Single().Reply);
 
         Write("self.md", "## How you sound\n\nUser: hi\nALICE: Two.");
-        Assert.Equal("Two.", VoiceExample.Parse(instructions.Self).Single().Alice);
+        Assert.Equal("Two.", ChatPipeline.PracticeExamples(instructions.Self).Single().Reply);
     }
 
     // Starts from this test file's own folder (the tests may run from a build folder elsewhere).
