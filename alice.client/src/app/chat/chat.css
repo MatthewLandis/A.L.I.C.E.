@@ -171,6 +171,7 @@ header::after {
 /* ---- The stage, once you're chatting ---- */
 .stage {
   position: relative;
+  isolation: isolate; /* keeps the mindscape (z-index: -1) in front of the page's background */
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -317,6 +318,20 @@ header::after {
   margin: auto;
   opacity: 1;
   filter: drop-shadow(0 0 22px rgb(255 255 255 / 0.22)); /* a glow that follows its outline */
+}
+
+/* The mindscape: the castle behind the greeting, only on the start screen. It stays inside the left column,
+   so it never overlaps the agent's picture, and the mask fades it out near its edges. */
+.stage.start::before {
+  content: "";
+  position: absolute;
+  grid-area: 1 / 1 / -1 / 2;
+  inset: 0;
+  z-index: -1;
+  background: url('/images/mindscape.webp') center / auto 120% no-repeat;
+  mask-image: radial-gradient(closest-side, black 60%, transparent);
+  opacity: 0.15; /* how faint it is: 0 = invisible, 1 = solid */
+  pointer-events: none;
 }
 
 /* The light on the "floor" below it. */
@@ -756,6 +771,11 @@ form button.attach:hover {
 
   .start .art::after {
     inset-inline: 25%;
+  }
+
+  /* The picture is in the first row now, so the mindscape fills the rows below it. */
+  .stage.start::before {
+    grid-area: 2 / 1 / -1 / -1;
   }
 
   /* Never cut the greeting off: if it doesn't fit, the whole start screen scrolls (see .stage.start above). */
